@@ -27,7 +27,7 @@
     -Test runs the tests (ctest and the full tier of tests/verify.py).
 
     -Arch arm64 cross-compiles for Windows on ARM64 (it cannot be run here)
-    into build/dist-arm64, without profile-guided optimisation or tests,
+    into build/dist-x64-arm64, without profile-guided optimisation or tests,
     and adds dist/releases/Livadix-<version>-windows-arm64.zip; dist/ itself stays the
     x64 run folder. The ROM note's catalogue comes from an x64 build of the
     same version (build/dist-x64, else one built in build/host). Without

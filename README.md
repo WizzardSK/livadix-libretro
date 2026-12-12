@@ -104,12 +104,12 @@ The guides are in the `docs` folder:
 ## Building from source
 
 Windows: Visual Studio's C++ tools, CMake 3.24+, Ninja, Python 3 and
-PowerShell. `pwsh -File tools/build.ps1` builds and tests;
+PowerShell. `pwsh -File tools/build.ps1` builds (`-Test` also runs the tests);
 `pwsh -File tools/build_dist.ps1` makes the release (`-Arch arm64` for
 ARM64). SDL is fetched and linked statically.
 
-Linux (Debian 12, WSL included): `tools/build_linux.sh` builds, tests and
-packages the x64 program, and with `arm64` cross-compiles the ARM64 one;
+Linux (Debian 12, WSL included): `tools/build_linux.sh` builds and
+packages the x64 program (`--test` also runs the tests), and with `arm64` cross-compiles the ARM64 one;
 its header lists the packages it needs. The program needs a 64-bit glibc
 system with X11 or Wayland.
 

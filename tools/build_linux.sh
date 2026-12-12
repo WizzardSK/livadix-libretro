@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build, test and package Livadix for Linux: linux-x64 (native) and linux-arm64 (cross-compiled).
+# Build and package Livadix for Linux: linux-x64 (native) and linux-arm64 (cross-compiled); --test also runs the tests.
 #
 #   tools/build_linux.sh [x64|arm64|all] [--test] [--train] [--no-package] [--no-pgo] [--clean] [--verify] [--oracle]
 #                        [--no-shell] [--checks NAME,NAME] [--in-place] [--build-root DIR] [--sysroot DIR]
