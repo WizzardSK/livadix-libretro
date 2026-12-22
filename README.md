@@ -73,6 +73,7 @@ All but Trackball Speed apply at the next start. The G3 runs at 120 MHz unless y
 ## Status
 
 - **Pippin** (Linux aarch64): Super Marathon plays, the Tamagotchi CD-ROM starts. A Chromebook with a 2.1 GHz ARM processor runs menus at full speed and Marathon's levels at about 40 of 60 frames a second.
+- **Quadra 605:** with System 7.5.5 the desktop runs at full speed on the Chromebook; Checkers Deluxe and Solitaire Mania start from their CDs (Linux x86_64).
 - **Power Macintosh 6100:** the desktop of System 7.5.5 runs at full speed on the same Chromebook; the Rebel Assault demo starts from its CD (Linux x86_64).
 - **Power Macintosh G3** (Linux x86_64): Mac OS 9.2.1 starts and shows the CD. The picture is 800x600 in 16 bits. There is no 3D card, so games that need one do not run.
 - The Windows, macOS and Android builds have not been run in a frontend by us yet.
