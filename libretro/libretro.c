@@ -4,6 +4,7 @@
  * The machine interface (src/core/machine.h) has no wall clock and no SDL;
  * this file runs it one sixtieth of a second of guest time per retro_run and
  * passes the picture, the sound, the input and the discs through. */
+#include "chd_image.h"
 #include "libretro.h"
 
 #include "machine.h"
