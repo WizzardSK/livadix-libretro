@@ -753,7 +753,7 @@ static unsigned block_hash(uint32_t pc, const uint8_t *host)
     return (unsigned)(v ^ (v >> 29)) & (HASH_SIZE - 1u);
 }
 
-static void kill(ppc_jit *j, jblock *k)
+static void kill_block(ppc_jit *j, jblock *k)
 {
     jblock **h = &j->hash[block_hash(k->pc, k->host)];
     jfast *f = &j->fast[(k->pc >> 2) & (FAST_SIZE - 1u)];
@@ -779,7 +779,7 @@ static void written(ppc_jit *j, uint8_t *host, uint32_t offset, uint32_t size)
                 jblock *k = *link;
                 if (k->first <= w1 && (unsigned)k->first + k->count > w0) {
                     *link = k->pnext;
-                    kill(j, k);
+                    kill_block(j, k);
                     continue;
                 }
                 for (unsigned i = k->first; i < (unsigned)k->first + k->count; ++i) p->words[i >> 5] |= 1u << (i & 31u);
