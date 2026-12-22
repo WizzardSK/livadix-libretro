@@ -1,6 +1,6 @@
 # Livadix libretro core
 
-[Livadix](https://github.com/md0-code/Livadix), an emulator of 68k and Old World PowerPC Macintoshes and the Bandai Pippin, as a libretro core for RetroArch and other libretro frontends. The core, `livadix_libretro`, runs three of its machines: the **Bandai Pippin** (Apple and Bandai's CD-ROM console), the **Power Macintosh 6100** and the **Power Macintosh G3**, the last two for Macintosh CDs.
+[Livadix](https://github.com/md0-code/Livadix), an emulator of 68k and Old World PowerPC Macintoshes and the Bandai Pippin, as a libretro core for RetroArch and other libretro frontends. The core, `livadix_libretro`, runs four of its machines: the **Bandai Pippin** (Apple and Bandai's CD-ROM console), and for Macintosh CDs the **Quadra 605**, the **Power Macintosh 6100** and the **Power Macintosh G3**.
 
 This is a fork of [md0-code/Livadix](https://github.com/md0-code/Livadix). The libretro layer is in `libretro/`; the emulator in `src/` is Livadix's, with save states for the Pippin, CHD images, fixes for CDs and a macOS translator added. Livadix's own README, about the standalone program, is [README-Livadix.md](README-Livadix.md).
 
@@ -18,8 +18,9 @@ They go in `system/livadix`. The names of the ROMs do not matter, the core knows
 |---|---|---|
 | Pippin | `pippin.rom` | Retail ROM, Kinka 1.0 (CRC32 `29F06528`). Starts the discs Apple signed, as the console did. The four chip dumps of MAME's `pippin` set (`341s0251.u1` to `341s0254.u4`), unpacked, work too |
 | Pippin | `pippin-dev.rom` | Development ROM (CRC32 `4FF875E6`). Starts any Pippin disc |
+| Quadra 605 | `ff7439ee.rom` | Its 1 MB ROM, checksum `FF7439EE` (MAME's `macqd605` set has it) |
 | Power Macintosh 6100 | `9feb69b3.rom` | Its 4 MB ROM, checksum `9FEB69B3` (MAME has it under this name) |
-| Power Macintosh 6100 | `macintosh.img` | A raw hard disk image with a System, 7.1.2 to 9.1 |
+| Quadra 605, Power Macintosh 6100 | `macintosh.img` | A raw hard disk image with a System, 7.1.2 to 9.1 (to 8.1 for the Quadra); both machines use the same one |
 | Power Macintosh G3 | `78f57389.rom` | Its 4 MB ROM, checksum `78F57389` |
 | Power Macintosh G3 | `macintosh-g3.img` | A raw hard disk image with a System, Mac OS 8 to 9.2 |
 
@@ -58,7 +59,7 @@ RetroArch's Game Focus (Scroll Lock by default) keeps its hotkeys from taking th
 ## Core options
 
 - **System:** Machine, Console ROM (automatic, retail, development), Memory of the Pippin (5 to 21 MB; some titles need 9), Start-up Sound, CPU Translator.
-- **Macintosh:** 6100 Memory (8 to 72 MB) and Processor Speed (60 to 200 MHz), G3 Memory (32 to 256 MB) and Processor Speed (80 to 266 MHz), Fast 68k Code.
+- **Macintosh:** Quadra Memory (4 to 36 MB) and Processor Speed (25 to 66 MHz), 6100 Memory (8 to 72 MB) and Processor Speed (60 to 200 MHz), G3 Memory (32 to 256 MB) and Processor Speed (80 to 266 MHz), Fast 68k Code.
 - **Input:** Trackball Speed, also the speed of the Macintosh's mouse on the left stick.
 
 All but Trackball Speed apply at the next start. The G3 runs at 120 MHz unless you set more, as the original's 266 MHz take a fast computer.
@@ -66,7 +67,7 @@ All but Trackball Speed apply at the next start. The G3 runs at 120 MHz unless y
 ## Saves
 
 - **Pippin:** saved games live in the console's flash memory, kept in the save folder as `<disc name>.nvram`. The file is written when the content is closed or restarted.
-- **Macintosh:** games save to the hard disk image. The Mac's own settings are in `livadix-macintosh.nvram` and `livadix-macintosh-g3.nvram`.
+- **Macintosh:** games save to the hard disk image. The Mac's own settings are in `livadix-macintosh.nvram`, `livadix-macintosh-quadra.nvram` and `livadix-macintosh-g3.nvram`.
 - **Save states**, and with them rewind and run-ahead, work on the Pippin only. A state is about 9 MB with 6 MB of memory and belongs to one version of the core, one console ROM and one memory size. It also restores the console's flash memory, so the saved games are those of the moment it was made.
 
 ## Status

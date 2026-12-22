@@ -1,4 +1,4 @@
-/* livadix_libretro: the Bandai Pippin and the Power Macintosh 6100 and G3 of
+/* livadix_libretro: the Bandai Pippin, the Quadra 605 and the Power Macintosh 6100 and G3 of
  * Livadix as a libretro core.
  *
  * The machine interface (src/core/machine.h) has no wall clock and no SDL;
@@ -53,7 +53,7 @@ static unsigned picture_w = 640, picture_h = 480;
 static uint64_t deadline;
 static bool powered_off;         /* the machine switched itself off or failed */
 
-static struct { bool startup_sound, jit, macintosh, g3, mac_accelerator; unsigned ram_mb, trackball, mac_ram_mb, mac_mhz; int rom; } option;
+static struct { bool startup_sound, jit, macintosh, g3, quadra, mac_accelerator; unsigned ram_mb, trackball, mac_ram_mb, mac_mhz; int rom; } option;
 enum { ROM_AUTO, ROM_RETAIL, ROM_DEVELOPMENT };
 
 static void fallback_log(enum retro_log_level level, const char *format, ...) {
@@ -75,16 +75,17 @@ static void message(const char *text) {
 static struct retro_core_option_v2_category categories[] = {
     {"system", "System", "The machine and its processor."},
     {"pippin", "Pippin", "The console: its ROM and memory."},
-    {"macintosh", "Macintosh", "The Power Macintosh 6100 and G3: their memory and speed."},
+    {"macintosh", "Macintosh", "The Quadra 605, the Power Macintosh 6100 and the G3: their memory and speed."},
     {"input", "Input", "The Applejack controller and the mouse."},
     {NULL, NULL, NULL},
 };
 static struct retro_core_option_v2_definition definitions[] = {
     {"livadix_machine", "Machine (Restart)", "Machine (Restart)",
-     "The Bandai Pippin console, or a Power Macintosh for Macintosh CDs: the 6100 (System 7.1.2 to 9.1) or, for later programs, the "
-     "G3 (Mac OS 8 to 9.2). A Macintosh needs its ROM and a hard disk image with a System, macintosh.img or macintosh-g3.img, in "
+     "The Bandai Pippin console, or a Macintosh for Macintosh CDs: the Quadra 605 (a 68040, System 7.1 to 8.1) for older programs, the "
+     "Power Macintosh 6100 (System 7.1.2 to 9.1) or, for later programs, the G3 (Mac OS 8 to 9.2). A Macintosh needs its ROM and a hard "
+     "disk image with a System, macintosh.img (Quadra 605 and 6100) or macintosh-g3.img, in "
      "system/livadix. It has no save states.",
-     NULL, "system", {{"pippin", "Bandai Pippin"}, {"macintosh", "Power Macintosh 6100"}, {"macintosh_g3", "Power Macintosh G3"}, {NULL, NULL}}, "pippin"},
+     NULL, "system", {{"pippin", "Bandai Pippin"}, {"macintosh_quadra", "Macintosh Quadra 605"}, {"macintosh", "Power Macintosh 6100"}, {"macintosh_g3", "Power Macintosh G3"}, {NULL, NULL}}, "pippin"},
     {"livadix_rom", "Console ROM (Restart)", "Console ROM (Restart)",
      "The retail ROM starts only the discs Apple signed, as the console did. The development ROM starts any Pippin disc. "
      "Automatic takes the retail ROM, and the development ROM when the retail one is missing.",
@@ -94,6 +95,12 @@ static struct retro_core_option_v2_definition definitions[] = {
      "The console has 6 MB; the larger sizes are those of its memory expansions. Some titles need 9 MB (Gadget, Internet Kit 2.0).",
      NULL, "system",
      {{"5", "5 MB"}, {"6", "6 MB"}, {"7", "7 MB"}, {"9", "9 MB"}, {"13", "13 MB"}, {"21", "21 MB"}, {NULL, NULL}}, "6"},
+    {"livadix_quadra_memory", "Quadra Memory (Restart)", "Quadra Memory (Restart)",
+     "The memory of the Quadra 605.", NULL, "macintosh",
+     {{"4", "4 MB"}, {"8", "8 MB"}, {"20", "20 MB"}, {"36", "36 MB"}, {NULL, NULL}}, "36"},
+    {"livadix_quadra_speed", "Quadra Processor Speed (Restart)", "Quadra Processor Speed (Restart)",
+     "The clock of the Quadra 605's 68LC040. More needs a faster host.", NULL, "macintosh",
+     {{"25", "25 MHz (Original)"}, {"33", "33 MHz"}, {"40", "40 MHz"}, {"66", "66 MHz"}, {NULL, NULL}}, "25"},
     {"livadix_mac_memory", "6100 Memory (Restart)", "6100 Memory (Restart)",
      "The memory of the Power Macintosh 6100.", NULL, "macintosh",
      {{"8", "8 MB"}, {"16", "16 MB"}, {"24", "24 MB"}, {"40", "40 MB"}, {"72", "72 MB"}, {NULL, NULL}}, "40"},
@@ -157,9 +164,12 @@ static void read_options(void) {
     option.trackball = (unsigned)atoi(get_option("livadix_trackball_speed", "100"));
     const char *model = get_option("livadix_machine", "pippin");
     option.g3 = !strcmp(model, "macintosh_g3");
-    option.macintosh = option.g3 || !strcmp(model, "macintosh");
-    option.mac_ram_mb = (unsigned)atoi(option.g3 ? get_option("livadix_g3_memory", "128") : get_option("livadix_mac_memory", "40"));
-    option.mac_mhz = (unsigned)atoi(option.g3 ? get_option("livadix_g3_speed", "120") : get_option("livadix_mac_speed", "60"));
+    option.quadra = !strcmp(model, "macintosh_quadra");
+    option.macintosh = option.g3 || option.quadra || !strcmp(model, "macintosh");
+    option.mac_ram_mb = (unsigned)atoi(option.g3 ? get_option("livadix_g3_memory", "128") :
+                                       option.quadra ? get_option("livadix_quadra_memory", "36") : get_option("livadix_mac_memory", "40"));
+    option.mac_mhz = (unsigned)atoi(option.g3 ? get_option("livadix_g3_speed", "120") :
+                                     option.quadra ? get_option("livadix_quadra_speed", "25") : get_option("livadix_mac_speed", "60"));
     option.mac_accelerator = strcmp(get_option("livadix_mac_68k", "enabled"), "disabled") != 0;
 }
 
@@ -170,6 +180,8 @@ static void read_options(void) {
 #define ROM_DEVELOPMENT_SUM 0x2BF65931u
 #define ROM_MACINTOSH_SUM 0x9FEB69B3u
 #define ROM_G3_SUM 0x78F57389u
+#define ROM_QUADRA_SUM 0xFF7439EEu   /* 1 MB */
+#define ROM_QUADRA_SIZE 0x100000u
 
 static uint8_t *read_file(const char *path, size_t want) {
     FILE *f = fopen(path, "rb");
@@ -203,12 +215,13 @@ static uint8_t *join_chips(const char *folder) {
 }
 
 static uint8_t *find_rom(const char *folder, uint32_t sum) {
-    const mc_known_rom *known = mc_romdb_find(sum, ROM_SIZE);
+    const uint32_t size = sum == ROM_QUADRA_SUM ? ROM_QUADRA_SIZE : ROM_SIZE;
+    const mc_known_rom *known = mc_romdb_find(sum, size);
     const mc_rom_file *file = known ? mc_rom_index_rom(&roms, known) : NULL;
-    uint8_t *rom = file ? read_file(file->path, ROM_SIZE) : NULL;
+    uint8_t *rom = file ? read_file(file->path, size) : NULL;
     if (!rom && sum == ROM_RETAIL_SUM) rom = join_chips(folder);
     mc_rom_info info;
-    if (rom && (!mc_rom_validate(rom, ROM_SIZE, &info) || info.stored_checksum != sum)) {
+    if (rom && (!mc_rom_validate(rom, size, &info) || info.stored_checksum != sum)) {
         log_cb(RETRO_LOG_WARN, "[Livadix] ROM %08X is damaged\n", (unsigned)sum);
         free(rom);
         rom = NULL;
@@ -224,15 +237,16 @@ static bool load_rom(void) {
     snprintf(folder, sizeof folder, "%s" SEP "livadix" SEP, system && *system ? system : ".");
     const char *folders[1] = {folder};
     if (!mc_rom_index_scan(&roms, folders, 1)) return false;
-    if (option.macintosh) rom_image = find_rom(folder, option.g3 ? ROM_G3_SUM : ROM_MACINTOSH_SUM);
+    if (option.macintosh) rom_image = find_rom(folder, option.g3 ? ROM_G3_SUM : option.quadra ? ROM_QUADRA_SUM : ROM_MACINTOSH_SUM);
     else if (option.rom != ROM_DEVELOPMENT) rom_image = find_rom(folder, ROM_RETAIL_SUM);
     if (!rom_image && !option.macintosh && option.rom != ROM_RETAIL) rom_image = find_rom(folder, ROM_DEVELOPMENT_SUM);
-    rom_size = ROM_SIZE;
+    rom_size = option.quadra ? ROM_QUADRA_SIZE : ROM_SIZE;
     if (rom_image) {
         log_cb(RETRO_LOG_INFO, "[Livadix] ROM %02X%02X%02X%02X\n", rom_image[0], rom_image[1], rom_image[2], rom_image[3]);
         return true;
     }
-    message(option.g3 ? "No Power Macintosh G3 ROM found: put it (4 MB, checksum 78F57389) in system/livadix." : option.macintosh ? "No Power Macintosh 6100 ROM found: put it (4 MB, checksum 9FEB69B3) in system/livadix." :
+    message(option.g3 ? "No Power Macintosh G3 ROM found: put it (4 MB, checksum 78F57389) in system/livadix." :
+            option.quadra ? "No Quadra 605 ROM found: put it (1 MB, checksum FF7439EE) in system/livadix." : option.macintosh ? "No Power Macintosh 6100 ROM found: put it (4 MB, checksum 9FEB69B3) in system/livadix." :
             "No Pippin ROM found: put pippin.rom (Kinka 1.0) or pippin-dev.rom in system/livadix. Kinka 1.2 and 1.3 are not supported.");
     return false;
 }
@@ -366,7 +380,7 @@ static void set_save_path(const char *content) {
     config.nvram_private = 1;
     if (option.macintosh) {     /* its settings go with the one hard disk */
         snprintf(config.nvram, sizeof config.nvram, "%s" SEP "%s.nvram", saves && *saves ? saves : ".",
-                 option.g3 ? "livadix-macintosh-g3" : "livadix-macintosh");
+                 option.g3 ? "livadix-macintosh-g3" : option.quadra ? "livadix-macintosh-quadra" : "livadix-macintosh");
         return;
     }
     snprintf(config.nvram, sizeof config.nvram, "%s" SEP "%.*s.nvram", saves && *saves ? saves : ".",
@@ -660,6 +674,10 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game) {
         snprintf(yaml, sizeof yaml, "model: power-macintosh-g3\nemulation: {ram_mb: %u, jit: %s, startup_sound: %s, m68k_accelerator: %s, "
                  "cpu_mhz: %u}\nvideo: {resolution: 800x600, depth: 16}\nsound: {floppy: false}\n", option.mac_ram_mb,
                  option.jit ? "true" : "false", option.startup_sound ? "true" : "false", option.mac_accelerator ? "true" : "false",
+                 option.mac_mhz) :
+        option.quadra ?
+        snprintf(yaml, sizeof yaml, "model: quadra-605\nemulation: {ram_mb: %u, startup_sound: %s, cpu_mhz: %u}\n"
+                 "video: {resolution: 640x480}\nsound: {floppy: false}\n", option.mac_ram_mb, option.startup_sound ? "true" : "false",
                  option.mac_mhz) :
         option.macintosh ?
         snprintf(yaml, sizeof yaml, "model: power-macintosh-6100\nemulation: {ram_mb: %u, jit: %s, startup_sound: %s, m68k_accelerator: %s, "
