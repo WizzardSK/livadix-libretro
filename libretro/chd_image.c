@@ -1,4 +1,7 @@
-/* CD images in MAME's CHD format (src/core/chd_image.h), read with libchdr. */
+/* CD images in MAME's CHD format (src/core/chd_image.h), read with libchdr,
+ * and hard disks in it, unpacked. */
+#define _FILE_OFFSET_BITS 64
+#define _POSIX_C_SOURCE 200809L
 #include "chd_image.h"
 
 #include <libchdr/chd.h>
@@ -6,6 +9,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#ifdef _WIN32
+#define seek64(f, at) _fseeki64(f, (__int64)(at), SEEK_SET)
+#else
+#define seek64(f, at) fseeko(f, (off_t)(at), SEEK_SET)
+#endif
 
 #define FRAME 2448u         /* a CD frame in a CHD: 2352 bytes of sector and 96 of subcode */
 #define MAX_TRACKS 99u
@@ -99,4 +108,38 @@ int mc_chd_read(mc_chd *c, uint32_t frame, unsigned offset, unsigned count, void
     }
     memcpy(buffer, c->hunk + (size_t)(frame % per) * FRAME + offset, count);
     return 1;
+}
+
+/* The hard disk in the CHD as a raw image. It is written beside its final
+ * name and renamed when whole; empty hunks are left as holes. */
+const char *mc_chd_unpack_disk(const char *path, const char *image) {
+    char part[4200], text[256] = "";
+    uint32_t length = 0;
+    chd_file *file = NULL;
+    const chd_error e = chd_open(path, CHD_OPEN_READ, NULL, &file);
+    if (e != CHDERR_NONE)
+        return e == CHDERR_REQUIRES_PARENT ? "The CHD needs its parent, which Livadix does not support" : "Cannot open the CHD";
+    const chd_header *h = chd_get_header(file);
+    const char *problem = NULL;
+    uint8_t *hunk = NULL;
+    FILE *out = NULL;
+    if (chd_get_metadata(file, HARD_DISK_METADATA_TAG, 0, text, sizeof text - 1, &length, NULL, NULL) != CHDERR_NONE)
+        problem = "The CHD is not a hard disk";
+    else if (!h->hunkbytes || !h->logicalbytes || !(hunk = malloc(h->hunkbytes))) problem = "Out of memory";
+    else if ((size_t)snprintf(part, sizeof part, "%s.part", image) >= sizeof part || !(out = fopen(part, "wb")))
+        problem = "Cannot write the disk image";
+    for (uint64_t at = 0; !problem && at < h->logicalbytes; at += h->hunkbytes) {
+        const uint64_t left = h->logicalbytes - at;
+        const size_t n = left < h->hunkbytes ? (size_t)left : h->hunkbytes;
+        if (chd_read(file, (uint32_t)(at / h->hunkbytes), hunk) != CHDERR_NONE) { problem = "The CHD is damaged"; break; }
+        const int last = left <= h->hunkbytes, empty = !hunk[0] && !memcmp(hunk, hunk + 1, n - 1);
+        if (empty && !last) continue;
+        if (seek64(out, at) || fwrite(hunk, 1, n, out) != n) problem = "Cannot write the disk image; is the drive full?";
+    }
+    if (out && fclose(out) && !problem) problem = "Cannot write the disk image; is the drive full?";
+    if (out && !problem && rename(part, image)) problem = "Cannot write the disk image";
+    if (out && problem) remove(part);
+    free(hunk);
+    chd_close(file);
+    return problem;
 }

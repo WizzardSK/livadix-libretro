@@ -23,7 +23,7 @@ They go in `system/livadix`. The names of the ROMs do not matter, the core knows
 | Power Macintosh G3 | `78f57389.rom` | Its 4 MB ROM, checksum `78F57389` |
 | Power Macintosh G3 | `macintosh-g3.img` | A raw hard disk image with a System, Mac OS 8 to 9.2 |
 
-The Pippin needs one of its two ROMs; Kinka 1.2 and 1.3 are not supported. The Macintosh writes to its hard disk image, so what you install stays there for every disc. Keep a copy.
+The Pippin needs one of its two ROMs; Kinka 1.2 and 1.3 are not supported. A hard disk may also be a CHD, `macintosh.chd` or `macintosh-g3.chd`, such as those of MAME's `mac_hdd` list: when there is no `.img`, the core unpacks it into one at the first start. The Macintosh writes to its hard disk image, so what you install stays there for every disc. Keep a copy.
 
 ## Content
 

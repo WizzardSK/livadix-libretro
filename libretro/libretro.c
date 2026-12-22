@@ -379,6 +379,22 @@ static bool insert_hard_disk(void) {
     char path[PATH_MAX_], error[512] = "", text[PATH_MAX_ + 600];
     snprintf(path, sizeof path, "%s%s", folder, name);
     FILE *f = fopen(path, "rb");
+    if (!f) {       /* a disk in MAME's format (its mac_hdd list) is unpacked, once */
+        char chd[PATH_MAX_ + 8];
+        snprintf(chd, sizeof chd, "%.*s.chd", (int)(strlen(path) - 4), path);
+        FILE *packed = fopen(chd, "rb");
+        if (packed) {
+            fclose(packed);
+            log_cb(RETRO_LOG_INFO, "[Livadix] Unpacking %s\n", chd);
+            const char *problem = mc_chd_unpack_disk(chd, path);
+            if (problem) {
+                snprintf(text, sizeof text, "%s: %s", file_name(chd), problem);
+                message(text);
+                return true;
+            }
+            f = fopen(path, "rb");
+        }
+    }
     if (!f) {
         snprintf(text, sizeof text, "No hard disk: put an image with a System as %s in system/livadix. Only start-up CDs work without it.", name);
         message(text);

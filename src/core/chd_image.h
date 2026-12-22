@@ -23,5 +23,7 @@ const mc_chd_track *mc_chd_track_at(const mc_chd *chd, unsigned i);
 /* `count` bytes from byte `offset` of an image frame; 0 when it cannot be read.
  * Audio samples are big-endian. */
 int mc_chd_read(mc_chd *chd, uint32_t frame, unsigned offset, unsigned count, void *buffer);
+/* Writes the hard disk in a CHD as the raw image `image`. NULL, or what went wrong. */
+const char *mc_chd_unpack_disk(const char *path, const char *image);
 
 #endif
