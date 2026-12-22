@@ -80,7 +80,7 @@ jobs:
   # Intel one, and only the translator's tests wait here (the release does not).
   test-macos-arm64:
     name: translator tests macos-arm64
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - run: |
