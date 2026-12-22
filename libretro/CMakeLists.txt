@@ -46,7 +46,7 @@ target_compile_definitions(mc_core PRIVATE MC_CHD=1)
 file(READ ../src/VERSION LIVADIX_VERSION)
 string(STRIP "${LIVADIX_VERSION}" LIVADIX_VERSION)
 set(GIT_VERSION "" CACHE STRING "Appended to the version the frontend shows")
-add_library(livadix_libretro MODULE libretro.c)
+add_library(livadix_libretro MODULE libretro.c ../src/app/shutdown.c)
 target_compile_features(livadix_libretro PRIVATE c_std_11)
 target_compile_definitions(livadix_libretro PRIVATE CORE_VERSION="${LIVADIX_VERSION}${GIT_VERSION}" _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(livadix_libretro PRIVATE mc_core)
@@ -69,4 +69,5 @@ endif()
 # Livadix's tests of the PowerPC translator, for the host it was built for
 # (a target of this folder: Visual Studio builds no other by name).
 add_custom_target(translator_tests)
-add_dependencies(translator_tests mc_ppc_jit_tests mc_ppc_cpu_jit_tests mc_ppc_fpu_jit_tests)
+# and of the SCSI drives, which this repository changes
+add_dependencies(translator_tests mc_test_scsi_target mc_ppc_jit_tests mc_ppc_cpu_jit_tests mc_ppc_fpu_jit_tests)

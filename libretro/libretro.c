@@ -1,12 +1,14 @@
-/* livadix_libretro: the Bandai Pippin of Livadix as a libretro core.
+/* livadix_libretro: the Bandai Pippin and the Power Macintosh 6100 of Livadix
+ * as a libretro core.
  *
  * The machine interface (src/core/machine.h) has no wall clock and no SDL;
  * this file runs it one sixtieth of a second of guest time per retro_run and
- * passes the picture, the sound, the Applejack and the discs through. */
+ * passes the picture, the sound, the input and the discs through. */
 #include "libretro.h"
 
 #include "machine.h"
 #include "romdb.h"
+#include "../src/app/shutdown.h"
 
 #include <ctype.h>
 #include <stdarg.h>
@@ -48,8 +50,9 @@ static uint32_t *picture;
 static size_t picture_pixels;
 static unsigned picture_w = 640, picture_h = 480;
 static uint64_t deadline;
+static bool powered_off;         /* the machine switched itself off or failed */
 
-static struct { bool startup_sound, jit; unsigned ram_mb, trackball; int rom; } option;
+static struct { bool startup_sound, jit, macintosh, mac_accelerator; unsigned ram_mb, trackball, mac_ram_mb, mac_mhz; int rom; } option;
 enum { ROM_AUTO, ROM_RETAIL, ROM_DEVELOPMENT };
 
 static void fallback_log(enum retro_log_level level, const char *format, ...) {
@@ -69,11 +72,17 @@ static void message(const char *text) {
 /* --- options -------------------------------------------------------------------- */
 
 static struct retro_core_option_v2_category categories[] = {
-    {"system", "System", "The console: its ROM, memory and processor."},
-    {"input", "Input", "The Applejack controller."},
+    {"system", "System", "The machine and its processor."},
+    {"pippin", "Pippin", "The console: its ROM and memory."},
+    {"macintosh", "Macintosh", "The Power Macintosh 6100: its memory and speed."},
+    {"input", "Input", "The Applejack controller and the mouse."},
     {NULL, NULL, NULL},
 };
 static struct retro_core_option_v2_definition definitions[] = {
+    {"livadix_machine", "Machine (Restart)", "Machine (Restart)",
+     "The Bandai Pippin console, or a Power Macintosh 6100 for Macintosh CDs. The Macintosh needs its ROM and a hard disk image "
+     "with a System (7.1.2 to 9.1), macintosh.img, in system/livadix. It has no save states.",
+     NULL, "system", {{"pippin", "Bandai Pippin"}, {"macintosh", "Power Macintosh 6100"}, {NULL, NULL}}, "pippin"},
     {"livadix_rom", "Console ROM (Restart)", "Console ROM (Restart)",
      "The retail ROM starts only the discs Apple signed, as the console did. The development ROM starts any Pippin disc. "
      "Automatic takes the retail ROM, and the development ROM when the retail one is missing.",
@@ -83,14 +92,23 @@ static struct retro_core_option_v2_definition definitions[] = {
      "The console has 6 MB; the larger sizes are those of its memory expansions. Some titles need 9 MB (Gadget, Internet Kit 2.0).",
      NULL, "system",
      {{"5", "5 MB"}, {"6", "6 MB"}, {"7", "7 MB"}, {"9", "9 MB"}, {"13", "13 MB"}, {"21", "21 MB"}, {NULL, NULL}}, "6"},
+    {"livadix_mac_memory", "Memory (Restart)", "Memory (Restart)",
+     "The memory of the Power Macintosh 6100.", NULL, "macintosh",
+     {{"8", "8 MB"}, {"16", "16 MB"}, {"24", "24 MB"}, {"40", "40 MB"}, {"72", "72 MB"}, {NULL, NULL}}, "40"},
+    {"livadix_mac_speed", "Processor Speed (Restart)", "Processor Speed (Restart)",
+     "The clock of the Power Macintosh 6100's PowerPC 601. More needs a faster host.", NULL, "macintosh",
+     {{"60", "60 MHz (Original)"}, {"80", "80 MHz"}, {"100", "100 MHz"}, {"150", "150 MHz"}, {"200", "200 MHz"}, {NULL, NULL}}, "60"},
+    {"livadix_mac_68k", "Fast 68k Code (Restart)", "Fast 68k Code (Restart)",
+     "Run programs and System parts written for 68k Macintoshes on Livadix's own 68k processor instead of the emulator in the ROM: faster.",
+     NULL, "macintosh", {{"enabled", NULL}, {"disabled", NULL}, {NULL, NULL}}, "enabled"},
     {"livadix_startup_sound", "Start-up Sound (Restart)", "Start-up Sound (Restart)",
-     "Play the console's start-up sound.", NULL, "system",
+     "Play the machine's start-up sound.", NULL, "system",
      {{"enabled", NULL}, {"disabled", NULL}, {NULL, NULL}}, "enabled"},
     {"livadix_jit", "CPU Translator (Restart)", "CPU Translator (Restart)",
      "Translate PowerPC code to the host's. Without it the processor is interpreted: slower, with the same results.",
      NULL, "system", {{"enabled", NULL}, {"disabled", NULL}, {NULL, NULL}}, "enabled"},
     {"livadix_trackball_speed", "Trackball Speed", "Trackball Speed",
-     "How fast the left analog stick turns the Applejack's trackball.", NULL, "input",
+     "How fast the left analog stick turns the Applejack's trackball or moves the Macintosh's mouse.", NULL, "input",
      {{"25", "25%"}, {"50", "50%"}, {"75", "75%"}, {"100", "100%"}, {"150", "150%"}, {"200", "200%"}, {"300", "300%"}, {NULL, NULL}},
      "100"},
     {NULL, NULL, NULL, NULL, NULL, NULL, {{NULL, NULL}}, NULL},
@@ -128,6 +146,10 @@ static void read_options(void) {
     option.startup_sound = strcmp(get_option("livadix_startup_sound", "enabled"), "disabled") != 0;
     option.jit = strcmp(get_option("livadix_jit", "enabled"), "disabled") != 0;
     option.trackball = (unsigned)atoi(get_option("livadix_trackball_speed", "100"));
+    option.macintosh = !strcmp(get_option("livadix_machine", "pippin"), "macintosh");
+    option.mac_ram_mb = (unsigned)atoi(get_option("livadix_mac_memory", "40"));
+    option.mac_mhz = (unsigned)atoi(get_option("livadix_mac_speed", "60"));
+    option.mac_accelerator = strcmp(get_option("livadix_mac_68k", "enabled"), "disabled") != 0;
 }
 
 /* --- the ROM -------------------------------------------------------------------- */
@@ -135,6 +157,7 @@ static void read_options(void) {
 #define ROM_SIZE 0x400000u
 #define ROM_RETAIL_SUM 0x2BEF21B7u
 #define ROM_DEVELOPMENT_SUM 0x2BF65931u
+#define ROM_MACINTOSH_SUM 0x9FEB69B3u
 
 static uint8_t *read_file(const char *path, size_t want) {
     FILE *f = fopen(path, "rb");
@@ -181,21 +204,24 @@ static uint8_t *find_rom(const char *folder, uint32_t sum) {
     return rom;
 }
 
+static char folder[PATH_MAX_];     /* system/livadix/ */
+
 static bool load_rom(void) {
     const char *system = NULL;
-    static char folder[PATH_MAX_];
     environ_cb(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &system);
     snprintf(folder, sizeof folder, "%s" SEP "livadix" SEP, system && *system ? system : ".");
     const char *folders[1] = {folder};
     if (!mc_rom_index_scan(&roms, folders, 1)) return false;
-    if (option.rom != ROM_DEVELOPMENT) rom_image = find_rom(folder, ROM_RETAIL_SUM);
-    if (!rom_image && option.rom != ROM_RETAIL) rom_image = find_rom(folder, ROM_DEVELOPMENT_SUM);
+    if (option.macintosh) rom_image = find_rom(folder, ROM_MACINTOSH_SUM);
+    else if (option.rom != ROM_DEVELOPMENT) rom_image = find_rom(folder, ROM_RETAIL_SUM);
+    if (!rom_image && !option.macintosh && option.rom != ROM_RETAIL) rom_image = find_rom(folder, ROM_DEVELOPMENT_SUM);
     rom_size = ROM_SIZE;
     if (rom_image) {
         log_cb(RETRO_LOG_INFO, "[Livadix] ROM %02X%02X%02X%02X\n", rom_image[0], rom_image[1], rom_image[2], rom_image[3]);
         return true;
     }
-    message("No Pippin ROM found: put pippin.rom (Kinka 1.0) or pippin-dev.rom in system/livadix. Kinka 1.2 and 1.3 are not supported.");
+    message(option.macintosh ? "No Power Macintosh 6100 ROM found: put it (4 MB, checksum 9FEB69B3) in system/livadix." :
+            "No Pippin ROM found: put pippin.rom (Kinka 1.0) or pippin-dev.rom in system/livadix. Kinka 1.2 and 1.3 are not supported.");
     return false;
 }
 
@@ -320,14 +346,37 @@ static int64_t mac_time(void) {
 }
 
 static void set_save_path(const char *content) {
-    const char *folder = NULL;
+    const char *saves = NULL;
     const char *name = file_name(content);
     const char *dot = strrchr(name, '.');
-    environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &folder);
+    environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &saves);
     /* The board reads this file when it is built and writes it when it is closed. */
     config.nvram_private = 1;
-    snprintf(config.nvram, sizeof config.nvram, "%s" SEP "%.*s.nvram", folder && *folder ? folder : ".",
+    if (option.macintosh) {     /* its settings go with the one hard disk */
+        snprintf(config.nvram, sizeof config.nvram, "%s" SEP "livadix-macintosh.nvram", saves && *saves ? saves : ".");
+        return;
+    }
+    snprintf(config.nvram, sizeof config.nvram, "%s" SEP "%.*s.nvram", saves && *saves ? saves : ".",
              dot ? (int)(dot - name) : (int)strlen(name), name);
+}
+
+/* The Macintosh's start-up disk, written as the System writes it. Without
+ * one it starts from a CD that holds a System. */
+static bool insert_hard_disk(void) {
+    char path[PATH_MAX_], error[512] = "", text[PATH_MAX_ + 600];
+    snprintf(path, sizeof path, "%smacintosh.img", folder);
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        message("No hard disk: put an image with a System as macintosh.img in system/livadix. Only start-up CDs work without it.");
+        return true;
+    }
+    fclose(f);
+    mc_disk *disk = mc_disk_open(path, 1, 512, error, sizeof error);
+    if (disk && mc_machine_insert(machine, MC_MEDIA_DISK, 0, disk, error, sizeof error)) return true;
+    if (disk) mc_disk_close(disk);
+    snprintf(text, sizeof text, "macintosh.img: %s", error);
+    message(text);
+    return false;
 }
 
 static bool start(void) {
@@ -338,11 +387,33 @@ static bool start(void) {
     deadline = mc_machine_time(machine);
     tray_open = false;
     disc_inside = -1;
+    if (option.macintosh && !insert_hard_disk()) return false;
     return insert_disc(disc_index);
+}
+
+/* The System shuts itself down, so that it leaves its hard disk in order.
+ * It gets a minute of its own time; a program that takes no power key or
+ * asks something ends the wait. */
+static void shut_down(void) {
+    static int16_t dropped[2048 * 2];
+    mc_shutdown sd;
+    memset(&sd, 0, sizeof sd);
+    if (!mc_shutdown_begin(&sd, machine)) return;
+    const uint64_t end = mc_machine_time(machine) + 60ull * MC_C15M_HZ, cycles = mc_machine_rate(machine) / FPS + 1;
+    while (mc_machine_time(machine) < end) {
+        if (mc_machine_run(machine, cycles, mc_machine_time(machine) + FRAME_TIME) != MC_RUN_OK) return;
+        while (mc_machine_audio_pull(machine, dropped, 2048) == 2048) {}
+        mc_shutdown_step(&sd, machine);
+        if (mc_shutdown_unanswered(&sd) || mc_shutdown_final(&sd, machine)) break;
+    }
+    if (mc_machine_time(machine) >= end || mc_shutdown_unanswered(&sd))
+        log_cb(RETRO_LOG_WARN, "[Livadix] The System was not shut down\n");
 }
 
 static void stop(void) {
     char error[1024] = "";
+    if (machine && option.macintosh && !powered_off) shut_down();
+    powered_off = false;
     if (machine && !mc_machine_close(machine, error, sizeof error)) message(error);
     machine = NULL;
 }
@@ -359,6 +430,9 @@ static const struct { unsigned id; uint8_t code; } pad[] = {
     {RETRO_DEVICE_ID_JOYPAD_SELECT, 0x60}, {RETRO_DEVICE_ID_JOYPAD_L2, 0x61}, {RETRO_DEVICE_ID_JOYPAD_START, 0x62},
     {RETRO_DEVICE_ID_JOYPAD_R, 0x64},
 };
+/* The Macintosh's keys on the same buttons: the arrows, Return, Escape,
+ * Command, Space, Tab, Option, Return and Control. */
+static const uint8_t mac_codes[sizeof pad / sizeof *pad] = {0x3E, 0x3D, 0x3B, 0x3C, 0x24, 0x35, 0x37, 0x31, 0x30, 0x3A, 0x4C, 0x36};
 #define RIGHT_FIRE (sizeof pad / sizeof *pad - 1)
 static bool pad_down[sizeof pad / sizeof *pad];
 static int left_fire, rest_x, rest_y;
@@ -397,7 +471,7 @@ static void read_input(void) {
     for (size_t i = 0; i < sizeof pad / sizeof *pad; i++) {
         bool down = input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, pad[i].id) != 0;
         if (i == RIGHT_FIRE) down |= input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_RIGHT) != 0;
-        if (down != pad_down[i]) mc_machine_key(machine, pad[i].code, down);
+        if (down != pad_down[i]) mc_machine_key(machine, option.macintosh ? mac_codes[i] : pad[i].code, down);
         pad_down[i] = down;
     }
     const int fire = input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L) ||
@@ -527,14 +601,20 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game) {
         {0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y, "Trackball Y"},
         {0, 0, 0, 0, NULL},
     };
+    static const char *const mac_names[] = {
+        "Up", "Down", "Left", "Right", "Return", "Escape", "Command", "Space", "Mouse Button", "Control", "Tab", "Option", "Enter",
+        "Mouse X", "Mouse Y"};
+    static struct retro_input_descriptor mac_descriptors[sizeof descriptors / sizeof *descriptors];
     enum retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;
     struct retro_keyboard_callback keyboard = {keyboard_event};
-    char yaml[192], error[1024] = "";
+    char yaml[256], error[1024] = "";
     if (!game || !game->path) return false;
     if (!environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format)) return false;
-    environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, (void *)descriptors);
     environ_cb(RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK, &keyboard);
     read_options();
+    memcpy(mac_descriptors, descriptors, sizeof descriptors);
+    for (size_t i = 0; i < sizeof mac_names / sizeof *mac_names; i++) mac_descriptors[i].description = mac_names[i];
+    environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, option.macintosh ? (void *)mac_descriptors : (void *)descriptors);
 
     const unsigned wanted = disc_index;
     disc_count = 0;
@@ -545,7 +625,11 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game) {
 
     if (!load_rom()) { retro_unload_game(); return false; }
     const bool development = rom_image[0] == 0x2B && rom_image[1] == 0xF6;
-    const int n = snprintf(yaml, sizeof yaml, "model: %s\nemulation: {ram_mb: %u, jit: %s, startup_sound: %s}\nsound: {floppy: false}\n",
+    const int n = option.macintosh ?
+        snprintf(yaml, sizeof yaml, "model: power-macintosh-6100\nemulation: {ram_mb: %u, jit: %s, startup_sound: %s, m68k_accelerator: %s, "
+                 "cpu_mhz: %u}\nsound: {floppy: false}\n", option.mac_ram_mb, option.jit ? "true" : "false",
+                 option.startup_sound ? "true" : "false", option.mac_accelerator ? "true" : "false", option.mac_mhz) :
+        snprintf(yaml, sizeof yaml, "model: %s\nemulation: {ram_mb: %u, jit: %s, startup_sound: %s}\nsound: {floppy: false}\n",
                            development ? "pippin-dev" : "pippin", option.ram_mb, option.jit ? "true" : "false",
                            option.startup_sound ? "true" : "false");
     if (!mc_config_parse(yaml, (size_t)n, "livadix.yaml", NULL, &config, error, sizeof error)) {
@@ -604,6 +688,7 @@ RETRO_API void retro_run(void) {
         const mc_run_status status = mc_machine_run(machine, cycles, deadline);
         if (status == MC_RUN_OK) continue;
         if (status == MC_RUN_ERROR) message(mc_machine_error(machine));
+        powered_off = true;
         stop();
         environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, NULL);
         video_cb(NULL, picture_w, picture_h, picture_w * 4);

@@ -3,7 +3,7 @@
 # Livadix libretro core
 
 This fork of [Livadix](https://github.com/md0-code/Livadix) builds its Bandai
-Pippin as a libretro core, `livadix_libretro`, for RetroArch. The core is in
+Pippin and its Power Macintosh 6100 as a libretro core, `livadix_libretro`, for RetroArch. The core is in
 the `libretro` folder; the emulator itself is Livadix's with save states, CHD
 images and a macOS translator added, and its own README follows below.
 
@@ -49,7 +49,30 @@ Save states work, and with them rewind and run-ahead. A state is about 9 MB with
 memory size; it also restores the console's flash memory, so the saved games are
 those of the moment it was made.
 
-Not there: the Macintosh models, which Livadix's own program runs.
+### Power Macintosh 6100
+
+For Macintosh CDs. Set the core option **Machine** to Power Macintosh 6100 and
+put two files in `system/livadix`:
+
+- the 6100's ROM (4 MB, checksum `9FEB69B3`, MAME's `9feb69b3.rom`), under any name;
+- `macintosh.img`, a raw hard disk image with a System from 7.1.2 to 9.1. The
+  System writes to it, so what you install stays, for every disc. Keep a copy.
+
+The disc appears on the desktop; open the game from there. Without
+`macintosh.img` only CDs that hold a System start. Close the content (or
+restart it) from the desktop: the core then shuts the System down first, which
+can take a few seconds. The options Memory, Processor Speed and Fast 68k Code
+are the Macintosh's. It has no save states.
+
+| Macintosh | RetroPad | Keyboard, mouse |
+|---|---|---|
+| Mouse | Left stick | Mouse |
+| Mouse button | L | Left button |
+| Arrow keys | D-pad | Arrow keys |
+| Return, Escape, Command, Space | A, B, X, Y | Enter, Esc, Alt, Space |
+| Control, Tab, Option, Enter | R, Select, L2, Start | Ctrl, Tab, Right Alt, keypad Enter |
+
+Not there: the other Macintosh models, which Livadix's own program runs.
 
 ## Building the core
 

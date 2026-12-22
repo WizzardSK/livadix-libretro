@@ -47,6 +47,7 @@ jobs:
         run: |
           cmake --build build --config Release --parallel 4 --target translator_tests
           run() { echo "== $*"; "$(find build -name "$1" -o -name "$1.exe" | grep -v '\.dir' | head -n 1)" "${@:2}"; }
+          run mc_test_scsi_target
           run mc_ppc_cpu_jit_tests
           run mc_ppc_fpu_jit_tests
           run mc_ppc_jit_tests diff 8 1
