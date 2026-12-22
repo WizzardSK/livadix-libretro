@@ -74,6 +74,19 @@ are the Macintosh's. It has no save states.
 | Return, Escape, Command, Space | A, B, X, Y | Enter, Esc, Alt, Space |
 | Control, Tab, Option, Enter | R, Select, L2, Start | Ctrl, Tab, Right Alt, keypad Enter |
 
+### Power Macintosh G3
+
+For Macintosh CDs that need a later system or a faster processor than the
+6100 has. Set **Machine** to Power Macintosh G3 and put in `system/livadix`:
+
+- the G3's ROM (4 MB, checksum `78F57389`, MAME's `78f57389.rom`), under any name;
+- `macintosh-g3.img`, a raw hard disk image with a System from Mac OS 8 to 9.2.
+
+The rest is as with the 6100, the settings file and the options G3 Memory and
+G3 Processor Speed apart. The picture is 800x600 with 16 bits a pixel. There is
+no 3D card, so games that need a Rage or Voodoo do not run. The clock is
+120 MHz unless you set more: the original's 266 MHz take a fast computer.
+
 Not there: the other Macintosh models, which Livadix's own program runs.
 
 ## Building the core

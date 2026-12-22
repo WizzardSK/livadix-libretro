@@ -114,9 +114,15 @@ jobs:
           cp art/livadix_libretro-android-arm64-v8a/livadix_libretro_android.so out/livadix_libretro_android-arm64-v8a.so
           cp art/livadix_libretro-android-x86_64/livadix_libretro_android.so out/livadix_libretro_android-x86_64.so
           cp livadix_libretro.info out/
-          gh release delete libretro-latest -R "$GITHUB_REPOSITORY" -y --cleanup-tag || true
-          gh release create libretro-latest -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Livadix libretro core (latest)" --latest \
-            --notes "Bandai Pippin core for RetroArch, built from $GITHUB_SHA. See README.md." out/*
+          # Never deleted: GitHub refuses the token a new tag on a commit whose
+          # workflow files are not the default branch's.
+          notes="Bandai Pippin and Power Macintosh core for RetroArch, built from $GITHUB_SHA. See README.md."
+          if gh release view libretro-latest -R "$GITHUB_REPOSITORY" > /dev/null; then
+            gh release upload libretro-latest -R "$GITHUB_REPOSITORY" --clobber out/*
+            gh release edit libretro-latest -R "$GITHUB_REPOSITORY" --latest --notes "$notes"
+          else
+            gh release create libretro-latest -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Livadix libretro core (latest)" --latest --notes "$notes" out/*
+          fi
         env:
           GH_TOKEN: ${{ github.token }}

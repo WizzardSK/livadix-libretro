@@ -30,7 +30,7 @@ needs_fullpath = "true"
 disk_control = "true"
 
 # Firmware / BIOS
-firmware_count = 4
+firmware_count = 6
 firmware0_desc = "livadix/pippin.rom (retail ROM, Kinka 1.0)"
 firmware0_path = "livadix/pippin.rom"
 firmware0_opt = "true"
@@ -43,6 +43,12 @@ firmware2_opt = "true"
 firmware3_desc = "livadix/macintosh.img (hard disk with a System, for the Macintosh)"
 firmware3_path = "livadix/macintosh.img"
 firmware3_opt = "true"
+firmware4_desc = "livadix/78f57389.rom (Power Macintosh G3 ROM, for the Macintosh G3)"
+firmware4_path = "livadix/78f57389.rom"
+firmware4_opt = "true"
+firmware5_desc = "livadix/macintosh-g3.img (hard disk with a System, for the Macintosh G3)"
+firmware5_path = "livadix/macintosh-g3.img"
+firmware5_opt = "true"
 notes = "(!) The Pippin needs one of its two ROMs.|(!) pippin.rom (md5): d0eb08a7375b7fff78f5e14574364ac4|(!) pippin-dev.rom (md5): 318e40f6a1f47925876eb64cc18c9ede"
 
-description = "Livadix emulates 68k and Old World PowerPC Macintoshes chip by chip; this core runs its Bandai Pippin, the CD-ROM game console Apple designed, and its Power Macintosh 6100 (a core option) for Macintosh CDs. The PowerPC code is translated to the host's (x86-64, ARM64)."
+description = "Livadix emulates 68k and Old World PowerPC Macintoshes chip by chip; this core runs its Bandai Pippin, the CD-ROM game console Apple designed, and its Power Macintosh 6100 and G3 (a core option) for Macintosh CDs. The PowerPC code is translated to the host's (x86-64, ARM64)."
