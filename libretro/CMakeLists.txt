@@ -65,3 +65,8 @@ if(NOT MSVC)
                             -Wl,-Bsymbolic -Wl,--no-undefined)
     endif()
 endif()
+
+# Livadix's tests of the PowerPC translator, for the host it was built for
+# (a target of this folder: Visual Studio builds no other by name).
+add_custom_target(translator_tests)
+add_dependencies(translator_tests mc_ppc_jit_tests mc_ppc_cpu_jit_tests mc_ppc_fpu_jit_tests)

@@ -45,7 +45,7 @@ jobs:
       - name: Test the translator
         if: ${{ !matrix.abi }}
         run: |
-          cmake --build build --config Release --parallel 4 --target mc_ppc_jit_tests mc_ppc_cpu_jit_tests mc_ppc_fpu_jit_tests
+          cmake --build build --config Release --parallel 4 --target translator_tests
           run() { echo "== $*"; "$(find build -name "$1" -o -name "$1.exe" | grep -v '\.dir' | head -n 1)" "${@:2}"; }
           run mc_ppc_cpu_jit_tests
           run mc_ppc_fpu_jit_tests
