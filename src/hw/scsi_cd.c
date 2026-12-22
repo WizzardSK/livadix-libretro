@@ -10,7 +10,8 @@
  * the drivers of a CD reading blocks of the length the record names, with
  * no MODE SELECT first (a Livadix disc's READ(6) of block 0, the map at block
  * 1 and the driver at block 64; an Apple CD's driver, 5 blocks of 2048 at
- * block 16, traced). */
+ * block 16, traced). Once Apple's driver has taken the drive (mode page $31,
+ * scsi_disk.c), 2048 for every disc until a reset. */
 #include "scsi_target.h"
 
 #include <string.h>
@@ -397,7 +398,7 @@ int mc_scsi_cd_insert(mc_scsi_unit *u, mc_vdisk *media) {
     /* KINKA's .AppleCD reads one whole 2048-byte block from the
      * internal drive without MODE SELECT, including a bare HFS disc. */
     u->cd_block = u->apple_cd ? 2048 : disc_block(media);
-    u->block = u->cd_block;
+    u->block = u->apple_driver ? 2048 : u->cd_block;
     u->ua_asc = 0x28;   /* not ready to ready change, medium may have changed (SCSI-2 7.9) */
     mc_disk_stop(mc_vdisk_single(media));
     mc_disk_set_volume(mc_vdisk_single(media), u->volume[0], u->volume[1]);

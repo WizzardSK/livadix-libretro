@@ -75,6 +75,7 @@ struct mc_scsi_unit {
     int apple_cd;               /* CD only: Apple identification mode page $30 */
     int read_cd;                /* CD only: READ CD (BEh) of an ATAPI drive (SFF-8020i), scsi_cd.c */
     uint8_t volume[2];          /* CD only: the audio control page's port 0 and 1 volumes */
+    uint8_t apple_driver;       /* CD only: Apple's CD-ROM driver took the drive (mode page $31, scsi_disk.c) */
     int audio_reported;         /* CD only: a completed play's status was reported (SCSI-2 14.2.10) */
 };
 

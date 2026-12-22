@@ -199,7 +199,11 @@ static uint8_t mode_sense(mc_scsi_unit *u, const uint8_t *cdb, int ten, int *dir
 
 /* MODE SELECT parameters (8.2.8, 8.3.3): the block descriptor's length and
  * a CD's audio control page (14.3.3.1: the volumes of output ports 0 and 1)
- * are acted on; the other pages are accepted and kept nowhere. */
+ * are acted on; the other pages are accepted and kept nowhere, except that
+ * Apple's page $31 without a block descriptor means 2048-byte blocks: the
+ * CD-ROM driver of System 7.5.5 selects it (00 00 00 00 31 02 FF 00, traced)
+ * when it takes the drive, and from then on reads blocks of 2048 bytes, the
+ * native length of Apple's drives, without ever naming the length. */
 static uint8_t mode_select_done(mc_scsi_unit *u) {
     const uint8_t *d = u->data;
     int ten = u->lba != 0;
@@ -220,6 +224,10 @@ static uint8_t mode_select_done(mc_scsi_unit *u) {
             u->volume[0] = p[9];
             u->volume[1] = p[11];
             if (u->media) mc_disk_set_volume(mc_vdisk_single(u->media), p[9], p[11]);
+        }
+        if ((p[0] & 0x3F) == 0x31 && bdl < 8) {
+            u->apple_driver = 1;
+            u->block = 2048;
         }
         at += 2u + p[1];
     }
@@ -413,6 +421,7 @@ static void unit_reset(mc_scsi_target *t) {
     mc_scsi_unit *u = (mc_scsi_unit *)t;
     u->prevent = 0;
     u->mode = MC_UNIT_NONE;
+    u->apple_driver = 0;
     if (u->cd) u->block = u->cd_block;          /* mode parameters return to their defaults (7.5) */
 }
 

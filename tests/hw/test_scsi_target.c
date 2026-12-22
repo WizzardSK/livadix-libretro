@@ -268,6 +268,16 @@ static void test_cd(void) {
     const uint8_t ms[6] = {0x1A, 0, 0x0D, 0, 255, 0};
     r = run(3, ms, 6);
     CHECK_EQ(buf[2], 0x80); CHECK_EQ(buf[12], 0x0D);
+    /* Apple's CD-ROM driver takes the drive with page $31 and no block
+     * descriptor, and then reads 2048-byte blocks. */
+    const uint8_t apple[6] = {0x15, 0, 0, 0, 8, 0};
+    const uint8_t page31[8] = {0, 0, 0, 0, 0x31, 0x02, 0xFF, 0x00};
+    CHECK_EQ(run_out(3, apple, 6, page31, 8).status, MC_SCSI_GOOD);
+    run(3, cap, 10);
+    CHECK_EQ(be32(buf + 4), 2048);
+    mc_scsi_bus_reset(&bus);
+    run(3, cap, 10);
+    CHECK_EQ(be32(buf + 4), 512);
     /* A bus reset returns the block length to 512. */
     CHECK_EQ(run_out(3, sel, 6, params, 12).status, MC_SCSI_GOOD);
     mc_scsi_bus_reset(&bus);
