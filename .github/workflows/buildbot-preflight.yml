@@ -1,0 +1,72 @@
+# Replays jobs of .gitlab-ci.yml (libretro's buildbot) with the commands of
+# its CMake templates. The buildbot's images cannot be reached from here:
+# the Linux jobs run in their distributions with their compiler and CMake,
+# the Windows job with Ubuntu's mingw-w64 in place of MXE.
+name: buildbot preflight
+
+on:
+  push:
+    branches: [libretro, power-macintosh-g3]
+    paths: ['.gitlab-ci.yml', '.github/workflows/buildbot-preflight.yml', '**/CMakeLists.txt', 'tools/bootrom.py']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: ${{ matrix.job }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {job: libretro-build-linux-x64, runner: ubuntu-24.04, image: 'ubuntu:bionic'}
+          - {job: libretro-build-linux-aarch64, runner: ubuntu-24.04-arm, image: 'ubuntu:jammy'}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build in ${{ matrix.image }}
+        run: |
+          docker run --rm -v "$PWD":/src -w /src ${{ matrix.image }} bash -ec '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y -qq software-properties-common gpg wget build-essential git python3 > /dev/null
+            add-apt-repository -y ppa:ubuntu-toolchain-r/test > /dev/null
+            if grep -q bionic /etc/os-release; then
+              add-apt-repository -y ppa:savoury1/build-tools > /dev/null
+              add-apt-repository -y ppa:savoury1/gcc-defaults-12 > /dev/null
+            else
+              wget -qO - https://apt.kitware.com/keys/kitware-archive-latest.asc | gpg --dearmor -o /usr/share/keyrings/kitware-archive-keyring.gpg
+              echo "deb [signed-by=/usr/share/keyrings/kitware-archive-keyring.gpg] https://apt.kitware.com/ubuntu/ jammy main" > /etc/apt/sources.list.d/kitware.list
+            fi
+            apt-get update -qq
+            apt-get install -y -qq cmake gcc-12 g++-12 > /dev/null
+            git config --global --add safe.directory "*"
+            export CC=gcc-12 CXX=g++-12 BUILD_DIR=build/linux
+            cmake --version | head -1; python3 --version
+            cmake -DCMAKE_BUILD_TYPE=Release libretro -B$BUILD_DIR
+            cmake --build $BUILD_DIR --target livadix_libretro --config Release -- -j $(nproc)
+            mv $BUILD_DIR/./livadix_libretro.so livadix_libretro.so
+            strip --strip-unneeded livadix_libretro.so
+            ls -l livadix_libretro.so
+            readelf -d livadix_libretro.so | grep NEEDED
+            test $(nm -D --defined-only livadix_libretro.so | grep -c " T retro_") = 25
+          '
+
+  windows:
+    name: libretro-build-windows-x64
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 > /dev/null
+      - name: Build
+        run: |
+          cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
+            -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc-posix -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++-posix \
+            -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres libretro -Bbuild/windows
+          cmake --build build/windows --target livadix_libretro --config Release -- -j $(nproc)
+          mv build/windows/./livadix_libretro.dll livadix_libretro.dll
+          x86_64-w64-mingw32-strip --strip-unneeded livadix_libretro.dll
+          ls -l livadix_libretro.dll
+          x86_64-w64-mingw32-objdump -p livadix_libretro.dll | grep 'DLL Name'
+          x86_64-w64-mingw32-objdump -p livadix_libretro.dll | grep -c ' retro_'

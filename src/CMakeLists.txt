@@ -98,7 +98,7 @@ file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/generated/mc_guest_images.h "${MC_GUEST_H
 # an input changes. Keep a binary image in the build folder for diagnostics.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(MC_BOOTROM_INPUTS ${CMAKE_CURRENT_SOURCE_DIR}/hw/guest/bin/bootrom.bin ${CMAKE_CURRENT_SOURCE_DIR}/app/ui_font.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/VERSION ${CMAKE_CURRENT_SOURCE_DIR}/../README.md ${CMAKE_CURRENT_SOURCE_DIR}/../docs/CHANGELOG.md
+    ${CMAKE_CURRENT_SOURCE_DIR}/VERSION ${CMAKE_CURRENT_SOURCE_DIR}/../README-Livadix.md ${CMAKE_CURRENT_SOURCE_DIR}/../docs/CHANGELOG.md
     ${CMAKE_CURRENT_SOURCE_DIR}/../tools/bootrom.py)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${MC_BOOTROM_INPUTS})
 execute_process(COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/bootrom.py

@@ -7,7 +7,7 @@ The ROM is the code in src/hw/guest/bin/bootrom.bin (assembled from
 src/hw/guest/drivers/bootrom.s by tools/guest_build.py) followed by its
 data: Livadix's two bitmap fonts (src/app/ui_font.c, Livadix's own design), the
 document icon (Livadix's own) and the classic arrow cursor, the version
-(src/VERSION) and the documents, README.md and docs/CHANGELOG.md, turned
+(src/VERSION) and the documents, README-Livadix.md and docs/CHANGELOG.md, turned
 from Markdown into lines wrapped to the window's width. The table at offset
 $10 gets the data's addresses (the ROM sits at $40 0000); the image is 128
 KiB, and its checksum (the sum of its words after the first four bytes,
@@ -27,7 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CODE = ROOT / 'src' / 'hw' / 'guest' / 'bin' / 'bootrom.bin'
 FONTS = ROOT / 'src' / 'app' / 'ui_font.c'
-DOCS = [('README', ROOT / 'README.md'), ('Changelog', ROOT / 'docs' / 'CHANGELOG.md')]
+DOCS = [('README', ROOT / 'README-Livadix.md'), ('Changelog', ROOT / 'docs' / 'CHANGELOG.md')]
 VERSION = ROOT / 'src' / 'VERSION'
 
 BASE = 0x400000
