@@ -79,7 +79,7 @@ are the Macintosh's. It has no save states.
 For Macintosh CDs that need a later system or a faster processor than the
 6100 has. Set **Machine** to Power Macintosh G3 and put in `system/livadix`:
 
-- the G3's ROM (4 MB, checksum `78F57389`, MAME's `78f57389.rom`), under any name;
+- the G3's ROM (4 MB, checksum `78F57389`), under any name;
 - `macintosh-g3.img`, a raw hard disk image with a System from Mac OS 8 to 9.2.
 
 The rest is as with the 6100, the settings file and the options G3 Memory and
