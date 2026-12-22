@@ -639,6 +639,35 @@ static void test_cd_audio(void) {
     mc_disk_close(mixed);
 }
 
+/* A CD with a partition map or an ISO 9660 volume of its own, and no driver
+ * descriptor record, is presented as it is; one that holds a bare HFS volume
+ * beside the ISO 9660 one still gets Livadix's map. */
+static void patch(const char *path, long at, const char *bytes) {
+    FILE *f = fopen(path, "r+b");
+    CHECK(f != NULL);
+    if (!f) return;
+    fseek(f, at, SEEK_SET);
+    fwrite(bytes, 1, strlen(bytes), f);
+    fclose(f);
+}
+static void test_cd_layout(void) {
+    char error[200];
+    const mc_vdisk_drivers d = {driver, sizeof driver, NULL, 0};
+    static const struct { long at; const char *bytes; int as_is; } step[] = {
+        {0, "", 0}, {32769, "CD001", 1}, {1024, "BD", 0}, {512, "PM", 1}};
+    const char *path = scsi_make_image("scsi_target", "layout.iso", 64 * 2048, 0x33);
+    for (size_t i = 0; i < sizeof step / sizeof *step; i++) {
+        patch(path, step[i].at, step[i].bytes);
+        mc_disk *disc = mc_disk_open(path, 0, 2048, error, sizeof error);
+        mc_vdisk *v = mc_vdisk_create(&disc, 1, &d, error, sizeof error);
+        CHECK(v != NULL);
+        CHECK_EQ(mc_vdisk_passthrough(v), step[i].as_is);
+        CHECK_EQ(mc_vdisk_blocks(v), 256 + (step[i].as_is ? 0 : 128));
+        mc_vdisk_destroy(v);
+        mc_disk_close(disc);
+    }
+}
+
 int main(void) {
     int tests = 0;
     setup();
@@ -655,6 +684,7 @@ int main(void) {
     RUN(test_bus);
     RUN(test_pippin_cd_page);
     RUN(test_cd_audio);
+    RUN(test_cd_layout);
     mc_scsi_bus_free(&bus);
     mc_vdisk_destroy(vdisk);
     mc_vdisk_destroy(vcd);

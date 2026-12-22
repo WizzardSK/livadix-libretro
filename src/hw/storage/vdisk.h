@@ -28,7 +28,8 @@
  * kept for the session (counted, never written to an image). Writes to an
  * image's blocks go to the image through the disk layer (src/core/disk.c).
  * An image whose block 0 is already a Driver Descriptor Map is presented as
- * it is (pass-through), with nothing synthesized.
+ * it is (pass-through), with nothing synthesized; so is a CD with a
+ * partition map or an ISO 9660 volume of its own.
  *
  * The vdisk does not own the mc_disk images; close them after destroying
  * the vdisk. */

@@ -189,6 +189,19 @@ static int has_ddm(mc_disk *d) {
     return mc_disk_read_bytes(d, 0, 2, b) && b[0] == 0x45 && b[1] == 0x52;
 }
 
+/* A CD laid out by its publisher without a driver descriptor record: a
+ * partition map at block 1 (a hybrid disc whose block 0 is empty), or an
+ * ISO 9660 volume (its descriptor at byte 32768) that is no bare HFS volume.
+ * Behind Livadix's map its volumes would be 64 KiB from where the disc says
+ * they are, and the System's CD driver would not find them. */
+static int laid_out_cd(mc_disk *d) {
+    uint8_t b[6];
+    if (mc_disk_sector_size(d) != 2048) return 0;
+    if (mc_disk_read_bytes(d, BLOCK, 2, b) && b[0] == 0x50 && b[1] == 0x4D) return 1;
+    if (!mc_disk_read_bytes(d, 32768, 6, b) || memcmp(b + 1, "CD001", 5)) return 0;
+    return mc_disk_read_bytes(d, 1024, 2, b) && !(b[0] == 0x42 && b[1] == 0x44) && !(b[0] == 0x48 && b[1] == 0x2B);
+}
+
 mc_vdisk *mc_vdisk_create(mc_disk *const *images, unsigned count, const mc_vdisk_drivers *drivers, char *error,
                           size_t capacity) {
     char dummy[1];
@@ -202,6 +215,7 @@ mc_vdisk *mc_vdisk_create(mc_disk *const *images, unsigned count, const mc_vdisk
     mc_disk_track first;
     if (count == 1 && images[0] && mc_disk_tracks(images[0]) && mc_disk_track_get(images[0], 0, &first) && first.audio)
         return mc_vdisk_create_device(images[0], error, capacity);
+    if (count == 1 && images[0] && laid_out_cd(images[0])) return mc_vdisk_create_device(images[0], error, capacity);
     mc_vdisk *vd = calloc(1, sizeof *vd);
     if (!vd) { snprintf(error, capacity, "Out of memory"); return NULL; }
     vd->count = count;
