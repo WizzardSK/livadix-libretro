@@ -2876,7 +2876,12 @@ ppc_result ppc_jit_step(ppc_cpu *c)
     g.b.end = j->code_end;
     g.block_pc = c->pc;
     g.nofast = 1;
+    JIT_WRITE(1);
     generate(&g, &op, 1);
+    JIT_WRITE(0);
+#if MC_PPC_A64
+    a64_sync(j->code_start, (size_t)(g.b.p - j->code_start));
+#endif
     j->enter(c, j, g.entry, 1);
     return c->result;
 }
