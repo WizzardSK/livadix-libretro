@@ -69,5 +69,5 @@ endif()
 # Livadix's tests of the PowerPC translator, for the host it was built for
 # (a target of this folder: Visual Studio builds no other by name).
 add_custom_target(translator_tests)
-# and of the SCSI drives, which this repository changes
-add_dependencies(translator_tests mc_test_scsi_target mc_ppc_jit_tests mc_ppc_cpu_jit_tests mc_ppc_fpu_jit_tests)
+# and of the disks and the Power Macintosh's sound, which this repository changes
+add_dependencies(translator_tests mc_test_scsi_target mc_test_vdisk mc_test_amic mc_ppc_jit_tests mc_ppc_cpu_jit_tests mc_ppc_fpu_jit_tests)

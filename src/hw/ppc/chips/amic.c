@@ -91,9 +91,8 @@ static void update_dma(mc_amic *a) {
     if (a->dma_reg[D_FLOP_CTL] & C_INT) f |= 1u << MC_AMIC_DMA_FLOPPY;
     if (a->dma_reg[D_SCSI_A_CTL] & C_INT) f |= 1u << MC_AMIC_DMA_SCSI_A;
     if (a->dma_reg[D_SCSI_B_CTL] & C_INT) f |= 1u << MC_AMIC_DMA_SCSI_B;
-    const uint8_t en = a->snd_reg[0x14] & 0x0Cu;
-    if ((a->snd_flags14 & 0xC0u) && (en & 0x04u)) f |= 1u << MC_AMIC_DMA_SND_OUT;
-    if ((a->snd_flags14 & 0x30u) && (en & 0x08u)) f |= 1u << MC_AMIC_DMA_SND_IN;
+    if ((a->snd_flags14 >> 4) & a->snd_reg[0x14] & 0x0Fu) f |= 1u << MC_AMIC_DMA_SND_IN;
+    if ((a->snd_flags18 >> 4) & a->snd_reg[0x18] & 0x0Eu) f |= 1u << MC_AMIC_DMA_SND_OUT;
     a->dma_flags = f;
     update_cpu(a);
 }
@@ -242,10 +241,13 @@ int mc_amic_enet_receive(mc_amic *a, const uint8_t *frame, size_t length, const 
 
 /* --- the tick and sound ----------------------------------------------------------- */
 
-static uint32_t snd_rate(const mc_amic *a) { return 11025u << ((a->snd_reg[0x10] >> 2) & 3u); }
+static uint32_t snd_rate(const mc_amic *a) {
+    static const uint32_t rates[4] = {22050, 29400, 44100, 22050};
+    return rates[(a->snd_reg[0x10] >> 1) & 3u];
+}
 static uint32_t snd_buf_size(const mc_amic *a) {
-    const uint32_t kb = a->snd_reg[0x08];
-    return kb && kb <= 8u ? kb * 1024u : 0x1000u;
+    const uint32_t frames = (a->snd_reg[0x08] & 7u) << 8 | (a->snd_reg[0x09] & 0xFCu);
+    return frames ? frames * 4u : 0x1000u;
 }
 
 static void ring_put(mc_amic *a, int16_t l, int16_t r) {
@@ -283,8 +285,7 @@ static void snd_advance(mc_amic *a, uint64_t now) {
             a->snd_pos += 4;
             if (a->snd_pos >= snd_buf_size(a)) {
                 const uint8_t bit = a->snd_buf ? 0x80u : 0x40u;
-                a->snd_flags14 |= bit;
-                a->snd_flags18 |= bit;
+                a->snd_flags18 |= a->snd_flags18 & bit ? 0x20u : bit;     /* played again before the guest answered */
                 a->snd_pos = 0;
                 a->snd_buf ^= 1u;
                 update_dma(a);
@@ -505,7 +506,7 @@ static uint8_t snd_read_reg(mc_amic *a, uint32_t o, uint64_t now) {
         return (uint8_t)(p >> (8 * (0x0E - o)));
     }
     case 0x14: return (uint8_t)(a->snd_flags14 | (a->snd_reg[0x14] & 0x0Fu));
-    case 0x18: return a->snd_flags18;
+    case 0x18: return (uint8_t)(a->snd_flags18 | (a->snd_reg[0x18] & 0x0Eu));
     default: return a->snd_reg[o & 0x1Fu];
     }
 }
@@ -533,7 +534,10 @@ static void snd_write_reg(mc_amic *a, uint32_t o, uint8_t v, uint64_t now) {
         a->snd_flags14 &= (uint8_t)(0xFFu & ~(v & 0xF0u));
         a->snd_reg[0x14] = v & 0x0Fu;
         break;
-    case 0x18: a->snd_flags18 &= (uint8_t)(0xFFu & ~(v & 0xF0u)); break;
+    case 0x18:
+        a->snd_flags18 &= (uint8_t)(0xFFu & ~(v & 0xE0u));
+        a->snd_reg[0x18] = v & 0x0Eu;
+        break;
     default:
         if (o < sizeof a->snd_reg) a->snd_reg[o] = v;
         break;

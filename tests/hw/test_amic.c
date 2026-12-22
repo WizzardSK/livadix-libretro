@@ -208,7 +208,7 @@ static void test_sound(void) {
     wr(&mc_amic_sound_ops, 0x08, 1, 4);
     wr(&mc_amic_sound_ops, 0x09, 1, 0);
     wr(&mc_amic_sound_ops, 0x18, 1, 0xE0);
-    wr(&mc_amic_sound_ops, 0x10, 1, 0x04 | 1);                 /* 22050 Hz†, run */
+    wr(&mc_amic_sound_ops, 0x10, 1, 1);                        /* 22050 Hz, run */
     CHECK(rd(&mc_amic_sound_ops, 0x0E, 1) | rd(&mc_amic_sound_ops, 0x0D, 1));
     /* $400 frames at 22050 Hz: 46 ms; buffer 0 first (bit 6). */
     hw_fake_step(&fake, MC_C15M_HZ / 20u);
@@ -222,12 +222,20 @@ static void test_sound(void) {
     CHECK_EQ(frames[2 * 10], 0x1234);
     CHECK_EQ(frames[2 * 10 + 1], 0x5678);
     CHECK_EQ(frames[2 * (n - 10) + 1], 2);                     /* the speaker (register 4) unattenuated */
-    /* The driver's interrupt: enables in +$14, DMA flag bit 8. */
-    wr(&mc_amic_sound_ops, 0x14, 1, 0xF0);
+    /* The driver's interrupt: enables in +$18, DMA flag bit 9; the input's
+     * enables in +$14 raise nothing. At 44100 Hz a buffer takes 23 ms. */
+    wr(&mc_amic_sound_ops, 0x18, 1, 0xE0);
     wr(&mc_amic_sound_ops, 0x14, 1, 0x0C);
-    hw_fake_step(&fake, MC_C15M_HZ / 20u);
-    CHECK_EQ(rd(&mc_amic_int_ops, 0x0A, 1) & 0x01, 0x01);
-    wr(&mc_amic_sound_ops, 0x14, 1, rd(&mc_amic_sound_ops, 0x14, 1));
+    wr(&mc_amic_sound_ops, 0x10, 1, 0);
+    wr(&mc_amic_sound_ops, 0x10, 1, 0x04 | 1);
+    hw_fake_step(&fake, MC_C15M_HZ / 40u);
+    CHECK_EQ(rd(&mc_amic_int_ops, 0x0A, 1), 0);
+    CHECK_EQ(rd(&mc_amic_sound_ops, 0x18, 1), 0x40);
+    wr(&mc_amic_sound_ops, 0x18, 1, 0x4C);
+    hw_fake_step(&fake, MC_C15M_HZ / 40u);
+    CHECK_EQ(rd(&mc_amic_int_ops, 0x0A, 1), 0x02);
+    CHECK_EQ(rd(&mc_amic_sound_ops, 0x18, 1), 0x8C);
+    wr(&mc_amic_sound_ops, 0x18, 1, rd(&mc_amic_sound_ops, 0x18, 1));
     CHECK_EQ(rd(&mc_amic_int_ops, 0x0A, 1), 0);
     /* Stopped: the progress reads 0 ($FFCE5C8C). */
     wr(&mc_amic_sound_ops, 0x10, 1, 0);

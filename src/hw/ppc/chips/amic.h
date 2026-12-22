@@ -42,7 +42,7 @@
  *        68k level 4 handler reads +$0A then +$08 when bit 2 is clear and
  *        dispatches the highest set bit through a table of ten ($FFC10682-
  *        $FFC106BE); the drivers install bit 6 the floppy ($FFD8EB48), 8
- *        sound out ($FFDCFE04), 9 sound in ($FFDDD414), 5 the Ethernet
+ *        sound in ($FFDCFE04), 9 sound out ($FFDDD414), 5 the Ethernet
  *        ($FFEF0C6C), 0-3 the serial channels ($FFD9BFBC-$FFD9C00C);
  *        Livadix sets bits 4 and 7 for the SCSI channels A and B†. A flag
  *        follows its channel's own interrupt bit and clears with it.
@@ -104,19 +104,25 @@
  *   +$00 codec port: write $40, the word to +$01 (high) and +$02 (low),
  *        then $C0; bit 7 reads set until the word has gone to the codec
  *        (the ROM polls it, $FFCE5A76); +$04-$07 the codec's status;
- *   +$08, +$09 written 4 and 0: the buffers' size in KB†;
+ *   +$08, +$09 written 4 and 0: the buffers' size in frames of 4 bytes,
+ *        bits 10-8 and 7-2;
  *   +$0C-$0E the output's progress: nonzero while it plays (the chime
  *        waits for bits 17-6 to read 0 after stopping it, $FFCE5C8C);
- *   +$10 output control: bit 0 runs the output DMA, bits 3-2 the rate
- *        (the chime writes 4: 11025 Hz x 2^n†);
+ *   +$10 output control: bit 0 runs the output DMA, bits 2-1 the rate
+ *        (0: 22050 Hz, 1: 29400 Hz, 2: 44100 Hz; the chime writes 4);
  *   +$11 input control, kept†;
- *   +$14 interrupt flags and enables: bits 7 and 6 the output buffers 1
- *        and 0 played, bits 5 and 4 the input buffers†, a write clears the
- *        flags it has set; bits 3-2 the enables (input, output†) ($F0,
- *        then $0C at the sound driver's start, $FFDCFE30; its handler,
- *        $FFDCFB9C);
- *   +$18 the same flags without enables, polled by the POST and the chime
- *        (bit 6: refill buffer 0, bit 7: buffer 1; written back to clear).
+ *   +$14 the input's interrupt flags and enables: bits 7 and 6 the input
+ *        buffers 1 and 0 filled, 5 and 4 errors, a write clears the flags
+ *        it has set; bits 3-0 enable the interrupt of the flag four bits
+ *        up ($F0, then $0C at the input driver's start, $FFDCFE30; its
+ *        handler, $FFDCFB9C). Livadix has no sound input here;
+ *   +$18 the same for the output: bits 7 and 6 the buffers 1 and 0 played,
+ *        bit 5 a buffer played again with its flag still set, bits 3-1 the
+ *        enables. Polled by the POST and the chime (bit 6: refill buffer 0,
+ *        bit 7: buffer 1; written back to clear); the System's driver
+ *        refills them in the interrupt.
+ *        (The rates, the sizes and what belongs to input and output as MAME's
+ *        awacs.cpp and DingusPPC's amic.cpp have them.)
  *        The output plays 16-bit stereo big-endian frames (left first) from
  *        buffer 0, then 1, then 0, as long as bit 0 of +$10 stays set.
  * $50F2 C000 bit 0: 0 makes the POST enter its diagnostic monitor on the
@@ -169,7 +175,7 @@ enum {
 enum {
     MC_AMIC_DMA_SERIAL0 = 0, MC_AMIC_DMA_SERIAL1 = 1, MC_AMIC_DMA_SERIAL2 = 2, MC_AMIC_DMA_SERIAL3 = 3,
     MC_AMIC_DMA_SCSI_A = 4, MC_AMIC_DMA_ENET = 5, MC_AMIC_DMA_FLOPPY = 6, MC_AMIC_DMA_SCSI_B = 7,
-    MC_AMIC_DMA_SND_OUT = 8, MC_AMIC_DMA_SND_IN = 9
+    MC_AMIC_DMA_SND_IN = 8, MC_AMIC_DMA_SND_OUT = 9
 };
 
 /* Byte channels the devices feed (DREQ-driven). */
