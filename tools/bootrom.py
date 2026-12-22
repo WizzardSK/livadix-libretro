@@ -15,8 +15,6 @@ kept in those bytes) is made 'LVDX' ($4C564458) by the padding, so Livadix
 can also identify an exported image under any name (romdb.c). CMake embeds
 the generated image, so the Built-in machine needs no external ROM file.
 """
-from __future__ import annotations
-
 import argparse
 import re
 import struct
@@ -96,7 +94,7 @@ o....o##o.......
 """
 
 
-def rows(art: str) -> list[str]:
+def rows(art: str) -> list:
     return [r for r in art.strip().splitlines()]
 
 
@@ -127,7 +125,7 @@ def cursor() -> bytes:
 
 # --- the fonts ------------------------------------------------------------------------
 
-def parse_fonts() -> dict[str, dict]:
+def parse_fonts() -> dict:
     text = FONTS.read_text(encoding='utf-8')
     fonts = {}
     for name in ('system12', 'small9'):
@@ -146,7 +144,7 @@ def parse_fonts() -> dict[str, dict]:
     return fonts
 
 
-def font_image(glyphs: dict, height: int, ascent: int) -> tuple[bytes, list[int]]:
+def font_image(glyphs: dict, height: int, ascent: int) -> tuple:
     """The ROM font (bootrom.s, draw_char) and each code's width."""
     codes = list(range(FIRST, 127)) + EXTRA
     widths, data = [], b''
@@ -190,14 +188,14 @@ def inline(s: str) -> str:
 
 
 class Wrapper:
-    def __init__(self, widths: list[int]):
+    def __init__(self, widths: list):
         self.widths = widths
 
     def width(self, b: bytes) -> int:
         w = sum(self.widths[c - FIRST] + 1 if FIRST <= c < FIRST + len(self.widths) else 0 for c in b)
         return max(w - 1, 0)
 
-    def wrap(self, text: bytes, first: bytes = b'', indent: int = 0) -> list[bytes]:
+    def wrap(self, text: bytes, first: bytes = b'', indent: int = 0) -> list:
         """Words of text wrapped to WRAP pixels, after `first` on the first
         line and `indent` spaces on the others."""
         lines, line = [], first
@@ -220,11 +218,11 @@ class Wrapper:
         return lines
 
 
-def document(path: Path, wrapper: Wrapper) -> list[tuple[int, bytes]]:
+def document(path: Path, wrapper: Wrapper) -> list:
     """Markdown as lines: (1 for a heading, the text)."""
-    out: list[tuple[int, bytes]] = []
+    out: list = []
     blank = lambda: out and out[-1][1] and out.append((0, b''))
-    para: list[str] = []
+    para: list = []
     item = None                                    # (marker, indent, words)
     fence = False
 
