@@ -7,7 +7,11 @@ Pippin as a libretro core, `livadix_libretro`, for RetroArch. The core is in
 the `libretro` folder; the emulator itself is Livadix's, unchanged, and its own
 README follows below.
 
-The core is new and in testing.
+The core is new. Tested so far on Linux ARM64: Super Marathon plays (menus,
+sound, moving about a level), and the Tamagotchi CD-ROM starts. A slow ARM64
+Chromebook (Snapdragon-class, 2.1 GHz) runs menus at full speed and Marathon's
+levels at about 40 of 60 frames a second; the Windows and x86-64 builds have
+not been run yet.
 
 ## Using the core
 
