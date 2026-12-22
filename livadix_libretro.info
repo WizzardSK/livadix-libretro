@@ -1,0 +1,41 @@
+# Software Information
+display_name = "Bandai - Pippin (Livadix)"
+authors = "md0-code|WizzardSK"
+supported_extensions = "cue|bin|iso|toast|cdr|m3u"
+corename = "Livadix"
+license = "GPLv3"
+permissions = ""
+display_version = "Git"
+categories = "Emulator"
+
+# Hardware Information
+manufacturer = "Bandai"
+systemname = "Pippin"
+systemid = "pippin"
+
+# Libretro Features
+database = "Bandai - Pippin"
+supports_no_game = "false"
+savestate = "false"
+cheats = "false"
+input_descriptors = "true"
+memory_descriptors = "false"
+libretro_saves = "true"
+core_options = "true"
+core_options_version = "2.0"
+load_subsystem = "false"
+hw_render = "false"
+needs_fullpath = "true"
+disk_control = "true"
+
+# Firmware / BIOS
+firmware_count = 2
+firmware0_desc = "livadix/pippin.rom (retail ROM, Kinka 1.0)"
+firmware0_path = "livadix/pippin.rom"
+firmware0_opt = "true"
+firmware1_desc = "livadix/pippin-dev.rom (development ROM)"
+firmware1_path = "livadix/pippin-dev.rom"
+firmware1_opt = "true"
+notes = "(!) One of the two ROMs is needed.|(!) pippin.rom (md5): d0eb08a7375b7fff78f5e14574364ac4|(!) pippin-dev.rom (md5): 318e40f6a1f47925876eb64cc18c9ede"
+
+description = "Livadix emulates 68k and Old World PowerPC Macintoshes chip by chip; this core runs its Bandai Pippin, the CD-ROM game console Apple designed. The PowerPC code is translated to the host's (x86-64, ARM64)."

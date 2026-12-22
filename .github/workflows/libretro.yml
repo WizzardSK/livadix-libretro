@@ -1,0 +1,76 @@
+name: libretro core
+
+on:
+  push:
+    branches: [libretro]
+    paths-ignore: ['**.md', '*.info']
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'update the libretro-latest release'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: livadix_libretro ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {platform: linux-x86_64, runner: ubuntu-22.04, file: livadix_libretro.so}
+          - {platform: linux-aarch64, runner: ubuntu-22.04-arm, file: livadix_libretro.so}
+          - {platform: windows-x86_64, runner: windows-latest, file: livadix_libretro.dll}
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: |
+          arch=; [ "$RUNNER_OS" = Windows ] && arch="-A x64"
+          cmake -S libretro -B build $arch -DCMAKE_BUILD_TYPE=Release -DGIT_VERSION=" ${GITHUB_SHA::7}"
+      - name: Build
+        run: cmake --build build --config Release --target livadix_libretro --parallel 4
+      - name: Collect
+        run: |
+          mkdir out
+          cp "$(find build -name ${{ matrix.file }} | head -n 1)" out/
+          if [ "$RUNNER_OS" = Linux ]; then
+            strip out/*.so
+            nm -D --defined-only out/*.so
+            objdump -p out/*.so | grep NEEDED
+          fi
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: livadix_libretro-${{ matrix.platform }}
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    if: inputs.release
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {path: art}
+      - run: |
+          mkdir out
+          cp art/livadix_libretro-linux-x86_64/livadix_libretro.so out/livadix_libretro_linux-x86_64.so
+          cp art/livadix_libretro-linux-aarch64/livadix_libretro.so out/livadix_libretro_linux-aarch64.so
+          cp art/livadix_libretro-windows-x86_64/livadix_libretro.dll out/livadix_libretro_windows-x86_64.dll
+          cp livadix_libretro.info out/
+          gh release delete libretro-latest -R "$GITHUB_REPOSITORY" -y --cleanup-tag || true
+          gh release create libretro-latest -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Livadix libretro core (latest)" --latest \
+            --notes "Bandai Pippin core for RetroArch, built from $GITHUB_SHA. See README.md." out/*
+        env:
+          GH_TOKEN: ${{ github.token }}

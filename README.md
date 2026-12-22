@@ -1,5 +1,64 @@
 ![Livadix](assets/livadix-logo.png)
 
+# Livadix libretro core
+
+This fork of [Livadix](https://github.com/md0-code/Livadix) builds its Bandai
+Pippin as a libretro core, `livadix_libretro`, for RetroArch. The core is in
+the `libretro` folder; the emulator itself is Livadix's, unchanged, and its own
+README follows below.
+
+The core is new and in testing.
+
+## Using the core
+
+1. **ROM.** Put one of these in `system/livadix`; the file name does not
+   matter, the content is checked:
+
+   | File | ROM | CRC32 | Starts |
+   |---|---|---|---|
+   | `pippin.rom` | Retail, Kinka 1.0 | `29F06528` | Discs signed by Apple, as the console did |
+   | `pippin-dev.rom` | Development | `4FF875E6` | Any Pippin disc |
+
+   The retail ROM may also be the four chip dumps of MAME's `pippin` set
+   (`341s0251.u1` to `341s0254.u4`), unpacked. Kinka 1.2 and 1.3 are not
+   supported.
+2. **Disc.** Load a `.cue`, `.bin`, `.iso`, `.toast` or `.cdr` image, or an
+   `.m3u` list for titles on more than one disc (Disc Control changes them).
+   CHD is not supported yet.
+3. **Saved games** live in the console's flash memory, kept in the save folder
+   as `<disc name>.nvram`. The file is written when the content is closed or
+   restarted, so close it properly.
+
+| Applejack | RetroPad | Keyboard, mouse |
+|---|---|---|
+| Trackball | Left stick | Mouse |
+| Left Fire (click) | L | Left button |
+| Right Fire | R | Right button, F8 |
+| Directional pad | D-pad | Arrow keys |
+| Green, red, blue, yellow | A, B, X, Y | F1, F2, F3, F4 |
+| Square, circle, diamond | Select, L2, Start | F5, F6, F7 |
+
+Core options: console ROM, memory (5 to 21 MB; some titles need 9), start-up
+sound, CPU translator, trackball speed.
+
+Not there yet: save states (so no rewind, run-ahead or netplay) and the
+Macintosh models, which Livadix's own program runs.
+
+## Building the core
+
+CMake 3.24+, Python 3 and a C compiler (GCC on Linux, Visual Studio on
+Windows):
+
+```
+cmake -S libretro -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --target livadix_libretro
+```
+
+GitHub Actions builds it for Linux x86-64, Linux ARM64 and Windows x86-64 on
+every push to the `libretro` branch.
+
+---
+
 # Livadix
 
 Livadix emulates 68k and Old World PowerPC Macintoshes, from the Macintosh
