@@ -42,6 +42,15 @@ jobs:
           cmake -S libretro -B build $arch ${{ matrix.options }} -DCMAKE_BUILD_TYPE=Release -DGIT_VERSION=" ${GITHUB_SHA::7}"
       - name: Build
         run: cmake --build build --config Release --target livadix_libretro --parallel 4
+      - name: Test the translator
+        if: ${{ !matrix.abi }}
+        run: |
+          cmake --build build --config Release --parallel 4 --target mc_ppc_jit_tests mc_ppc_cpu_jit_tests mc_ppc_fpu_jit_tests
+          run() { echo "== $*"; "$(find build -name "$1" -o -name "$1.exe" | grep -v '\.dir' | head -n 1)" "${@:2}"; }
+          run mc_ppc_cpu_jit_tests
+          run mc_ppc_fpu_jit_tests
+          run mc_ppc_jit_tests diff 8 1
+          run mc_ppc_jit_tests idle
       - name: Collect
         run: |
           mkdir out

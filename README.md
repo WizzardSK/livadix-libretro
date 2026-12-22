@@ -4,14 +4,14 @@
 
 This fork of [Livadix](https://github.com/md0-code/Livadix) builds its Bandai
 Pippin as a libretro core, `livadix_libretro`, for RetroArch. The core is in
-the `libretro` folder; the emulator itself is Livadix's, unchanged, and its own
-README follows below.
+the `libretro` folder; the emulator itself is Livadix's with save states, CHD
+images and a macOS translator added, and its own README follows below.
 
 The core is new. Tested so far on Linux ARM64: Super Marathon plays (menus,
 sound, moving about a level), and the Tamagotchi CD-ROM starts. A slow ARM64
 Chromebook (Snapdragon-class, 2.1 GHz) runs menus at full speed and Marathon's
-levels at about 40 of 60 frames a second; the Windows and x86-64 builds have
-not been run yet.
+levels at about 40 of 60 frames a second. The Windows, macOS, Android and
+x86-64 builds have not been run in a frontend yet.
 
 ## Using the core
 
@@ -26,9 +26,8 @@ not been run yet.
    The retail ROM may also be the four chip dumps of MAME's `pippin` set
    (`341s0251.u1` to `341s0254.u4`), unpacked. Kinka 1.2 and 1.3 are not
    supported.
-2. **Disc.** Load a `.cue`, `.bin`, `.iso`, `.toast` or `.cdr` image, or an
+2. **Disc.** Load a `.cue`, `.chd`, `.bin`, `.iso`, `.toast` or `.cdr` image, or an
    `.m3u` list for titles on more than one disc (Disc Control changes them).
-   CHD is not supported yet.
 3. **Saved games** live in the console's flash memory, kept in the save folder
    as `<disc name>.nvram`. The file is written when the content is closed or
    restarted, so close it properly.
@@ -45,21 +44,25 @@ not been run yet.
 Core options: console ROM, memory (5 to 21 MB; some titles need 9), start-up
 sound, CPU translator, trackball speed.
 
-Not there yet: save states (so no rewind, run-ahead or netplay) and the
-Macintosh models, which Livadix's own program runs.
+Save states work, and with them rewind and run-ahead. A state is about 9 MB with
+6 MB of memory and belongs to one version of the core, one console ROM and one
+memory size; it also restores the console's flash memory, so the saved games are
+those of the moment it was made.
+
+Not there: the Macintosh models, which Livadix's own program runs.
 
 ## Building the core
 
-CMake 3.24+, Python 3 and a C compiler (GCC on Linux, Visual Studio on
-Windows):
+CMake 3.24+, Python 3, Git (CMake fetches libchdr) and a C compiler (GCC on
+Linux, Visual Studio on Windows, Xcode on macOS, the NDK for Android):
 
 ```
 cmake -S libretro -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --target livadix_libretro
 ```
 
-GitHub Actions builds it for Linux x86-64, Linux ARM64 and Windows x86-64 on
-every push to the `libretro` branch.
+GitHub Actions builds it for Linux (x86-64, ARM64), Windows x86-64, macOS
+(Apple silicon, Intel) and Android (arm64-v8a, x86_64) on every push to the `libretro` branch.
 
 ---
 
