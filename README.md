@@ -10,8 +10,10 @@ images and a macOS translator added, and its own README follows below.
 The core is new. Tested so far on Linux ARM64: Super Marathon plays (menus,
 sound, moving about a level), and the Tamagotchi CD-ROM starts. A slow ARM64
 Chromebook (Snapdragon-class, 2.1 GHz) runs menus at full speed and Marathon's
-levels at about 40 of 60 frames a second. The Windows, macOS, Android and
-x86-64 builds have not been run in a frontend yet.
+levels at about 40 of 60 frames a second. The Power Macintosh runs there at
+full speed on the desktop of System 7.5.5, and the Rebel Assault demo starts
+from its CD (Linux x86-64). The Windows, macOS and Android builds have not been
+run in a frontend yet.
 
 ## Using the core
 
