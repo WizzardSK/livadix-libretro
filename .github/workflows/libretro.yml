@@ -24,7 +24,7 @@ jobs:
           - {platform: linux-x86_64, runner: ubuntu-22.04, file: livadix_libretro.so}
           - {platform: linux-aarch64, runner: ubuntu-22.04-arm, file: livadix_libretro.so}
           - {platform: windows-x86_64, runner: windows-latest, file: livadix_libretro.dll}
-          - {platform: macos-arm64, runner: macos-15, file: livadix_libretro.dylib, options: -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0}
+          - {platform: macos-arm64, runner: macos-15-intel, cross: true, file: livadix_libretro.dylib, options: -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0}
           - {platform: macos-x86_64, runner: macos-15-intel, file: livadix_libretro.dylib, options: -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0}
           - {platform: android-arm64-v8a, runner: ubuntu-22.04, file: livadix_libretro_android.so, abi: arm64-v8a}
           - {platform: android-x86_64, runner: ubuntu-22.04, file: livadix_libretro_android.so, abi: x86_64}
@@ -43,7 +43,7 @@ jobs:
       - name: Build
         run: cmake --build build --config Release --target livadix_libretro --parallel 4
       - name: Test the translator
-        if: ${{ !matrix.abi }}
+        if: ${{ !matrix.abi && !matrix.cross }}
         run: |
           cmake --build build --config Release --parallel 4 --target translator_tests
           run() { echo "== $*"; "$(find build -name "$1" -o -name "$1.exe" | grep -v '\.dir' | head -n 1)" "${@:2}"; }
@@ -71,6 +71,24 @@ jobs:
           name: livadix_libretro-${{ matrix.platform }}
           path: out/*
           if-no-files-found: error
+
+  # GitHub's Apple silicon machines are often all taken: the core is built on an
+  # Intel one, and only the translator's tests wait here (the release does not).
+  test-macos-arm64:
+    name: translator tests macos-arm64
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cmake -S libretro -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 4 --target translator_tests
+          for t in "mc_ppc_cpu_jit_tests" "mc_ppc_fpu_jit_tests" "mc_ppc_jit_tests diff 8 1" "mc_ppc_jit_tests idle"; do
+            echo "== $t"
+            set -- $t
+            program=$(find build -name "$1" -type f | head -n 1)
+            shift
+            "$program" "$@"
+          done
 
   release:
     if: inputs.release
