@@ -151,6 +151,12 @@ extern const mc_ppc_desc mc_pdm8100_100_desc, mc_pdm8100_110_desc, mc_pdm9150_80
 extern const mc_ppc_desc mc_pci7200_desc, mc_pci7500_desc, mc_pci7600_desc, mc_pci8500_desc, mc_pci8600_desc;
 extern const mc_ppc_desc mc_pci9500_desc, mc_pci9600_desc, mc_pci7300_desc;
 extern const mc_ppc_desc mc_capella5200_desc, mc_capella5300_desc, mc_capella6200_desc, mc_capella6300_desc;
+/* The Pippin's saved states (machine.h, mc_machine_state_...). */
+size_t mc_pippin_state_size(const mc_ppc *m);
+int mc_pippin_state_save(mc_ppc *m, void *state, size_t size);
+int mc_pippin_state_check(const mc_ppc *m, const void *state, size_t size, int *disc);
+int mc_pippin_state_load(mc_ppc *m, const void *state, size_t size);
+int mc_pippin_state_disc(const mc_ppc *m);
 const mc_ppc_desc *mc_ppc_find(const char *model_key);
 /* As mc_ppc_find, and also boards still in bring-up or without a display
  * card, for the tools. This does not mark a model emulated. */

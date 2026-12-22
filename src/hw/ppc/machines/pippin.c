@@ -13,6 +13,7 @@
 #include "../../scsi_target.h"
 #include "../../storage/vdisk.h"
 
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -601,3 +602,203 @@ const mc_ppc_desc mc_pippin_desc = {
     .roms = roms, .ram_mb = ram, .map = map, .nmap = sizeof map / sizeof *map,
     .unmapped = MC_PPC_UNMAPPED_TEA, .build = build, .ops = &ops, .caps = &caps,
 };
+
+/* --- saved states (machine.h) ------------------------------------------------------
+ *
+ * A block: this header, the processor, the board with every chip in it, the
+ * SCSI bus's chunk, RAM. The processor and the board are copied as they lie
+ * in memory; what in them points into this process (the tables below) is
+ * zero in the block and keeps the running machine's value when one is
+ * loaded. A pointer added to a chip's structure belongs in board_pointers. */
+#define STATE_VERSION 1u
+#define STATE_DEVICES 8u
+typedef struct state_head {
+    char magic[8];
+    uint32_t version, size, cpu_size, board_size;
+    uint32_t rom, ram_size;
+    uint64_t rate;
+    uint64_t cycles, cyc, time, rem, slice_end, tb_ticks, tb_due, cost_due;
+    int32_t interrupt, reset_held, stop, startup_sound_done, powered_off, failed;
+    uint32_t poll_pc, poll_address, poll_value, poll_size;
+    mc_ppc_probe probe;
+    int32_t disc, ejected, last_kind, last_drive;
+    mc_disk_player player;
+    /* The armed deadlines in the order of the queue's heap, so that equal
+     * ones come up in the same order again. */
+    uint32_t queued, reserved;
+    struct { uint32_t device, reserved; uint64_t when; } queue[STATE_DEVICES];
+} state_head;
+
+typedef struct state_range { size_t at, size; } state_range;
+#define FIELD(member) {offsetof(pippin_board, member), sizeof ((pippin_board *)0)->member}
+static const state_range board_pointers[] = {
+    FIELD(machine), FIELD(taos), FIELD(gc.dev), FIELD(gc.dma_host), FIELD(gc.win), FIELD(gc_pci),
+    FIELD(via.dev), FIELD(adb.dev),
+    FIELD(cuda.dev), FIELD(cuda.via), FIELD(cuda.adb), FIELD(cuda.iic_ctx), FIELD(cuda.iic_transfer),
+    FIELD(cuda.mcu), FIELD(cuda.wire.bus), FIELD(cuda.timing),
+    FIELD(mesh.dev), FIELD(mesh.bus), FIELD(codec.dev), FIELD(sound.dev), FIELD(sound.codec),
+    FIELD(scc.dev), FIELD(scc.port), FIELD(serial), FIELD(scsi.dev), FIELD(scsi.buffer),
+    FIELD(cd.target), FIELD(cd.media), FIELD(cd.on_eject), FIELD(cd.eject_ctx), FIELD(cd.extra), FIELD(cd_image),
+    FIELD(keyboard.dev.ops), FIELD(applejack.dev.ops), FIELD(nvram_path),
+};
+#undef FIELD
+/* Copies what `to` must keep: the ranges above and each channel's. */
+static void copy_pointers(pippin_board *to, const pippin_board *from) {
+    for (size_t i = 0; i < sizeof board_pointers / sizeof *board_pointers; i++)
+        memcpy((uint8_t *)to + board_pointers[i].at, (const uint8_t *)from + board_pointers[i].at, board_pointers[i].size);
+    for (unsigned i = 0; i < MC_GC_CHANNELS; i++) {
+        to->gc.ch[i].host = from->gc.ch[i].host;
+        to->gc.ch[i].port = from->gc.ch[i].port;
+    }
+}
+static void clear_pointers(pippin_board *b) {
+    for (size_t i = 0; i < sizeof board_pointers / sizeof *board_pointers; i++)
+        memset((uint8_t *)b + board_pointers[i].at, 0, board_pointers[i].size);
+    for (unsigned i = 0; i < MC_GC_CHANNELS; i++) {
+        b->gc.ch[i].host = NULL;
+        memset(&b->gc.ch[i].port, 0, sizeof b->gc.ch[i].port);
+    }
+}
+static mc_dev *state_device(pippin_board *p, unsigned i) {
+    mc_dev *const devices[STATE_DEVICES] = {&p->taos.dev, &p->gc.dev, &p->via.dev, &p->cuda.dev,
+                                            &p->mesh.dev, &p->codec.dev, &p->sound.dev, &p->scc.dev};
+    return devices[i];
+}
+static uint32_t state_rom(const mc_ppc *m) {
+    return (uint32_t)m->rom[0] << 24 | (uint32_t)m->rom[1] << 16 | (uint32_t)m->rom[2] << 8 | m->rom[3];
+}
+static int ram_sizing(const pippin_board *p) {
+    return p->control[0x18] == 0xAA && !p->control[0x19] && !p->control[0x1A] && !p->control[0x1B];
+}
+
+size_t mc_pippin_state_size(const mc_ppc *m) {
+    return sizeof(state_head) + sizeof(ppc_cpu) + sizeof(pippin_board) + MC_SCSI_CHUNK + m->ram_size;
+}
+int mc_pippin_state_disc(const mc_ppc *m) { return ((const pippin_board *)m->board)->cd.media != NULL; }
+
+int mc_pippin_state_save(mc_ppc *m, void *state, size_t size) {
+    pippin_board *p = m->board;
+    uint8_t *out = state;
+    if (size < mc_pippin_state_size(m) || m->running || m->accel || p->cuda.firmware) return 0;
+    state_head h;
+    memset(&h, 0, sizeof h);
+    memcpy(h.magic, "PIPPIN\x1A", 8);
+    h.version = STATE_VERSION;
+    h.size = (uint32_t)mc_pippin_state_size(m);
+    h.cpu_size = (uint32_t)sizeof(ppc_cpu);
+    h.board_size = (uint32_t)sizeof(pippin_board);
+    h.rom = state_rom(m);
+    h.ram_size = m->ram_size;
+    h.rate = m->rate;
+    h.cycles = m->cycles; h.cyc = m->cyc; h.time = m->time; h.rem = m->rem; h.slice_end = m->slice_end;
+    h.tb_ticks = m->tb_ticks; h.tb_due = m->tb_due; h.cost_due = m->bus.cost_due;
+    h.interrupt = m->interrupt; h.reset_held = m->reset_held; h.stop = m->stop;
+    h.startup_sound_done = m->startup_sound_done; h.powered_off = m->powered_off; h.failed = m->failed;
+    h.poll_pc = m->poll_pc; h.poll_address = m->poll_address; h.poll_value = m->poll_value; h.poll_size = m->poll_size;
+    h.probe = m->probe;
+    h.disc = p->cd.media != NULL;
+    h.ejected = m->media.cdrom.ejected;
+    h.last_kind = m->media.last_kind; h.last_drive = m->media.last_drive;
+    mc_disk_player_get(m->media.cdrom.disk, &h.player);
+    if (m->sched.queued > STATE_DEVICES) return 0;
+    for (unsigned i = 0; i < m->sched.queued; i++) {
+        const mc_sched_entry *e = &m->sched.entry[m->sched.heap[i]];
+        unsigned k = 0;
+        while (k < STATE_DEVICES && (void *)state_device(p, k) != e->dev) k++;
+        if (k == STATE_DEVICES) return 0;
+        h.queue[i].device = k;
+        h.queue[i].when = e->when;
+    }
+    h.queued = m->sched.queued;
+    memcpy(out, &h, sizeof h);
+    out += sizeof h;
+    memcpy(out, &m->cpu, sizeof m->cpu);
+    memset(out + offsetof(ppc_cpu, bus), 0, sizeof m->cpu.bus);
+    out += sizeof m->cpu;
+    pippin_board *board = malloc(sizeof *board);     /* `out` may not be aligned for the structure */
+    if (!board) return 0;
+    memcpy(board, p, sizeof *board);
+    clear_pointers(board);
+    memcpy(out, board, sizeof *board);
+    free(board);
+    out += sizeof *p;
+    memcpy(out, p->scsi.buffer, MC_SCSI_CHUNK);
+    memcpy(out + MC_SCSI_CHUNK, m->ram, m->ram_size);
+    return 1;
+}
+
+int mc_pippin_state_check(const mc_ppc *m, const void *state, size_t size, int *disc) {
+    state_head h;
+    if (size < mc_pippin_state_size(m)) return 0;
+    memcpy(&h, state, sizeof h);
+    if (memcmp(h.magic, "PIPPIN\x1A", 8) || h.version != STATE_VERSION || h.size != mc_pippin_state_size(m) ||
+        h.cpu_size != sizeof(ppc_cpu) || h.board_size != sizeof(pippin_board) || h.rom != state_rom(m) ||
+        h.ram_size != m->ram_size || h.rate != m->rate || h.queued > STATE_DEVICES) return 0;
+    for (unsigned i = 0; i < h.queued; i++)
+        if (h.queue[i].device >= STATE_DEVICES || (i && h.queue[i].when < h.queue[(i - 1) / 2].when)) return 0;
+    if (disc) *disc = h.disc;
+    return 1;
+}
+
+int mc_pippin_state_load(mc_ppc *m, const void *state, size_t size) {
+    pippin_board *p = m->board;
+    const uint8_t *in = state;
+    state_head h;
+    int disc;
+    if (m->running || m->accel || p->cuda.firmware || !mc_pippin_state_check(m, state, size, &disc) || (disc && !p->cd.media)) return 0;
+    pippin_board *board = malloc(sizeof *board);
+    if (!board) return 0;
+    memcpy(&h, in, sizeof h);
+    in += sizeof h;
+    const uint8_t *cpu = in;
+    in += sizeof(ppc_cpu);
+    memcpy(board, in, sizeof *board);
+    in += sizeof *board;
+    const uint8_t *chunk = in, *memory = in + MC_SCSI_CHUNK;
+
+    if (!disc && p->cd.media) {                      /* the guest had ejected it */
+        mc_vdisk_destroy(mc_scsi_unit_remove(&p->cd));
+        p->cd_image = NULL;
+    }
+    const int sizing = ram_sizing(p);
+    /* Only the pages that differ are written, so that the translated code of the others stays. */
+    for (uint32_t bank = 0; bank < 4 && !sizing; bank++)
+        for (uint32_t offset = 0; offset < 0x1000000u; offset += 0x1000u) {
+            const uint32_t address = bank * 0x1000000u + offset;
+            uint8_t *host = m->bus.write_map[address >> MC_BUS_PAGE_SHIFT];
+            if (!host) break;
+            const size_t at = (size_t)(host - m->ram);
+            if (!memcmp(host, memory + at, 0x1000u)) continue;
+            memcpy(host, memory + at, 0x1000u);
+            ppc_jit_written(m->jit, address, 0x1000u);
+        }
+    for (uint32_t at = 0; at < sizeof p->vram; at += 0x1000u)
+        if (memcmp(p->vram + at, board->vram + at, 0x1000u)) ppc_jit_written(m->jit, 0xF0000000u + at, 0x1000u);
+    memcpy(m->ram, memory, m->ram_size);
+    copy_pointers(board, p);
+    memcpy(p, board, sizeof *p);
+    free(board);
+    memcpy(p->scsi.buffer, chunk, MC_SCSI_CHUNK);
+    if (sizing || ram_sizing(p)) map_ram(p, ram_sizing(p));   /* the translator drops everything */
+
+    const ppc_bus bus = m->cpu.bus;
+    memcpy(&m->cpu, cpu, sizeof m->cpu);
+    m->cpu.bus = bus;
+    m->cycles = h.cycles; m->cyc = h.cyc; m->time = h.time; m->rem = h.rem; m->slice_end = h.slice_end;
+    m->tb_ticks = h.tb_ticks; m->tb_due = h.tb_due; m->bus.cost_due = h.cost_due;
+    m->interrupt = h.interrupt; m->reset_held = h.reset_held; m->stop = h.stop;
+    m->startup_sound_done = h.startup_sound_done; m->powered_off = h.powered_off; m->failed = h.failed;
+    m->poll_pc = h.poll_pc; m->poll_address = h.poll_address; m->poll_value = h.poll_value; m->poll_size = h.poll_size;
+    m->probe = h.probe;
+    m->media.cdrom.ejected = h.ejected;
+    m->media.last_kind = h.last_kind; m->media.last_drive = h.last_drive;
+    if (p->cd.media) mc_disk_set_locked(mc_vdisk_single(p->cd.media), p->cd.prevent);
+    mc_disk_player_set(m->media.cdrom.disk, &h.player);
+    for (unsigned i = 0; i < m->sched.count; i++) mc_sched_set(&m->sched, (int)i, MC_NEVER);
+    for (unsigned i = 0; i < h.queued; i++) {
+        mc_dev *dev = state_device(p, h.queue[i].device);
+        m->host.schedule(m, dev, h.queue[i].when);
+    }
+    ppc_jit_cpu_reset(m->jit);
+    return 1;
+}

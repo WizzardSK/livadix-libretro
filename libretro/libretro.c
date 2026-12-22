@@ -41,6 +41,7 @@ static size_t rom_size;
 
 static char discs[MAX_DISCS][PATH_MAX_];
 static unsigned disc_count, disc_index;
+static int disc_inside = -1;     /* the disc last put into the drive */
 static bool tray_open;
 
 static uint32_t *picture;
@@ -233,12 +234,15 @@ static void read_playlist(const char *path) {
     fclose(f);
 }
 
-static bool insert_disc(void) {
+static bool insert_disc(unsigned index) {
     char error[512] = "", sheet[PATH_MAX_], text[PATH_MAX_ + 600];
-    if (!machine || disc_index >= disc_count || !discs[disc_index][0]) return true;   /* an empty tray */
-    const char *path = mc_disk_cue_sheet(discs[disc_index], sheet, sizeof sheet);
+    if (!machine || index >= disc_count || !discs[index][0]) return true;   /* an empty tray */
+    const char *path = mc_disk_cue_sheet(discs[index], sheet, sizeof sheet);
     mc_disk *disk = mc_disk_open(path, 0, 2048, error, sizeof error);
-    if (disk && mc_machine_insert(machine, MC_MEDIA_CDROM, 0, disk, error, sizeof error)) return true;
+    if (disk && mc_machine_insert(machine, MC_MEDIA_CDROM, 0, disk, error, sizeof error)) {
+        disc_inside = (int)index;
+        return true;
+    }
     if (disk) mc_disk_close(disk);
     snprintf(text, sizeof text, "%s: %s", file_name(path), error);
     message(text);
@@ -252,7 +256,7 @@ static bool set_eject_state(bool ejected) {
         tray_open = true;
         return true;
     }
-    if (!insert_disc()) return false;
+    if (!insert_disc(disc_index)) return false;
     tray_open = false;
     return true;
 }
@@ -273,6 +277,8 @@ static bool replace_image_index(unsigned index, const struct retro_game_info *in
     memmove(discs[index], discs[index + 1], (disc_count - index - 1) * sizeof discs[0]);
     disc_count--;
     if (disc_index > index) disc_index--;
+    if (disc_inside == (int)index) disc_inside = -1;
+    else if (disc_inside > (int)index) disc_inside--;
     return true;
 }
 static bool add_image_index(void) {
@@ -331,7 +337,8 @@ static bool start(void) {
     mc_machine_set_clock(machine, mac_time());
     deadline = mc_machine_time(machine);
     tray_open = false;
-    return insert_disc();
+    disc_inside = -1;
+    return insert_disc(disc_index);
 }
 
 static void stop(void) {
@@ -486,7 +493,7 @@ RETRO_API void retro_get_system_info(struct retro_system_info *info) {
     memset(info, 0, sizeof *info);
     info->library_name = "Livadix";
     info->library_version = CORE_VERSION;
-    info->valid_extensions = "cue|bin|iso|toast|cdr|m3u";
+    info->valid_extensions = "cue|chd|bin|iso|toast|cdr|m3u";
     info->need_fullpath = true;
 }
 
@@ -522,7 +529,7 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game) {
     };
     enum retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;
     struct retro_keyboard_callback keyboard = {keyboard_event};
-    char yaml[128], error[1024] = "";
+    char yaml[192], error[1024] = "";
     if (!game || !game->path) return false;
     if (!environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format)) return false;
     environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, (void *)descriptors);
@@ -538,7 +545,7 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game) {
 
     if (!load_rom()) { retro_unload_game(); return false; }
     const bool development = rom_image[0] == 0x2B && rom_image[1] == 0xF6;
-    const int n = snprintf(yaml, sizeof yaml, "model: %s\nemulation: {ram_mb: %u, jit: %s, startup_sound: %s}\n",
+    const int n = snprintf(yaml, sizeof yaml, "model: %s\nemulation: {ram_mb: %u, jit: %s, startup_sound: %s}\nsound: {floppy: false}\n",
                            development ? "pippin-dev" : "pippin", option.ram_mb, option.jit ? "true" : "false",
                            option.startup_sound ? "true" : "false");
     if (!mc_config_parse(yaml, (size_t)n, "livadix.yaml", NULL, &config, error, sizeof error)) {
@@ -549,6 +556,8 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game) {
     config.roms = &roms;
     set_save_path(game->path);
     if (!start()) { retro_unload_game(); return false; }
+    uint64_t quirks = RETRO_SERIALIZATION_QUIRK_ENDIAN_DEPENDENT | RETRO_SERIALIZATION_QUIRK_PLATFORM_DEPENDENT;
+    environ_cb(RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS, &quirks);
     return true;
 }
 RETRO_API bool retro_load_game_special(unsigned type, const struct retro_game_info *info, size_t count) {
@@ -628,9 +637,80 @@ RETRO_API void retro_run(void) {
 
 RETRO_API void retro_set_controller_port_device(unsigned port, unsigned device) { (void)port; (void)device; }
 RETRO_API unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
-RETRO_API size_t retro_serialize_size(void) { return 0; }
-RETRO_API bool retro_serialize(void *data, size_t size) { (void)data; (void)size; return false; }
-RETRO_API bool retro_unserialize(const void *data, size_t size) { (void)data; (void)size; return false; }
+
+/* --- saved states: this layer's part, then the machine's (machine.h) --------------- */
+
+typedef struct front_state {
+    char magic[8];
+    uint64_t deadline, disc_sectors;
+    int32_t disc, disc_index, tray_open;
+    int32_t left_fire, rest_x, rest_y;
+    uint32_t sound_rate, sound_phase;
+    int16_t sound_last[2];
+    uint8_t pad_down[16];
+    uint8_t reserved[4];
+} front_state;
+static const char front_magic[8] = "LIVADX1";
+
+RETRO_API size_t retro_serialize_size(void) {
+    const size_t size = mc_machine_state_size(machine);
+    return size ? sizeof(front_state) + size : 0;
+}
+RETRO_API bool retro_serialize(void *data, size_t size) {
+    front_state f;
+    if (!machine || size < retro_serialize_size()) return false;
+    memset(&f, 0, sizeof f);
+    memcpy(f.magic, front_magic, sizeof f.magic);
+    f.deadline = deadline;
+    f.disc = disc_inside;
+    f.disc_sectors = mc_disk_sectors(mc_machine_media(machine, MC_MEDIA_CDROM, 0, NULL));
+    f.disc_index = (int32_t)disc_index;
+    f.tray_open = tray_open;
+    f.left_fire = left_fire;
+    f.rest_x = rest_x;
+    f.rest_y = rest_y;
+    f.sound_rate = sound_rate;
+    f.sound_phase = sound_phase;
+    memcpy(f.sound_last, sound_last, sizeof f.sound_last);
+    for (size_t i = 0; i < sizeof pad / sizeof *pad; i++) f.pad_down[i] = pad_down[i];
+    memcpy(data, &f, sizeof f);
+    return mc_machine_state_save(machine, (uint8_t *)data + sizeof f, size - sizeof f) != 0;
+}
+RETRO_API bool retro_unserialize(const void *data, size_t size) {
+    front_state f;
+    int disc = 0;
+    if (!machine || size < retro_serialize_size()) return false;
+    memcpy(&f, data, sizeof f);
+    const uint8_t *state = (const uint8_t *)data + sizeof f;
+    if (memcmp(f.magic, front_magic, sizeof f.magic) || !mc_machine_state_check(machine, state, size - sizeof f, &disc)) {
+        log_cb(RETRO_LOG_ERROR, "[Livadix] This state is of another version of the core, another ROM or another memory size\n");
+        return false;
+    }
+    if (disc) {
+        /* The disc of the state goes back into the drive first. */
+        if (f.disc < 0 || f.disc >= (int32_t)disc_count) return false;
+        if (disc_inside != f.disc || !mc_machine_state_disc(machine)) {
+            mc_machine_eject(machine, MC_MEDIA_CDROM, 0);
+            if (!insert_disc((unsigned)f.disc) || !mc_machine_state_disc(machine)) return false;
+        }
+        if (mc_disk_sectors(mc_machine_media(machine, MC_MEDIA_CDROM, 0, NULL)) != f.disc_sectors) {
+            log_cb(RETRO_LOG_ERROR, "[Livadix] This state is of another disc\n");
+            return false;
+        }
+    }
+    if (!mc_machine_state_load(machine, state, size - sizeof f)) return false;
+    deadline = f.deadline;
+    disc_index = f.disc_index >= 0 && f.disc_index <= (int32_t)disc_count ? (unsigned)f.disc_index : 0;
+    tray_open = f.tray_open != 0;
+    left_fire = f.left_fire;
+    rest_x = f.rest_x;
+    rest_y = f.rest_y;
+    sound_rate = f.sound_rate;
+    sound_phase = f.sound_phase;
+    memcpy(sound_last, f.sound_last, sizeof sound_last);
+    for (size_t i = 0; i < sizeof pad / sizeof *pad; i++) pad_down[i] = f.pad_down[i] != 0;
+    return true;
+}
 RETRO_API void retro_cheat_reset(void) {}
 RETRO_API void retro_cheat_set(unsigned index, bool enabled, const char *code) { (void)index; (void)enabled; (void)code; }
 RETRO_API void *retro_get_memory_data(unsigned id) { (void)id; return NULL; }

@@ -987,3 +987,13 @@ int mc_machine_reinsert(mc_machine *m) {
     }
     return 1;
 }
+
+/* --- saved states (machine.h): the Pippin's, in ppc/machines/pippin.c --- */
+static mc_ppc *pippin(const mc_machine *m) { return m && m->ppc && m->ppc->desc == &mc_pippin_desc ? m->ppc : NULL; }
+size_t mc_machine_state_size(const mc_machine *m) { return pippin(m) ? mc_pippin_state_size(m->ppc) : 0; }
+int mc_machine_state_save(mc_machine *m, void *state, size_t size) { return pippin(m) && mc_pippin_state_save(m->ppc, state, size); }
+int mc_machine_state_check(const mc_machine *m, const void *state, size_t size, int *disc) {
+    return pippin(m) && mc_pippin_state_check(m->ppc, state, size, disc);
+}
+int mc_machine_state_load(mc_machine *m, const void *state, size_t size) { return pippin(m) && mc_pippin_state_load(m->ppc, state, size); }
+int mc_machine_state_disc(const mc_machine *m) { return pippin(m) && mc_pippin_state_disc(m->ppc); }

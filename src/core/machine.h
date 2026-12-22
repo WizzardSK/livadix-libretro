@@ -229,4 +229,18 @@ typedef enum mc_control {
 } mc_control;
 int mc_machine_control(mc_machine *m, mc_control control, int value);
 
+/* The whole machine between two runs, as one block of a fixed size (0: the
+ * machine has no saved states; only the Pippin has). A block holds the
+ * chips as this build lays them out, so it is for the same version, ROM and
+ * RAM size. The medium is not in it: mc_machine_state_check says whether
+ * one was in the CD drive (*disc), and the caller puts the same disc back
+ * before mc_machine_state_load. Both leave the machine alone when they
+ * refuse a block. */
+size_t mc_machine_state_size(const mc_machine *m);
+int mc_machine_state_save(mc_machine *m, void *state, size_t size);
+int mc_machine_state_check(const mc_machine *m, const void *state, size_t size, int *disc);
+int mc_machine_state_load(mc_machine *m, const void *state, size_t size);
+/* Whether the CD drive's mechanism holds a disc (the guest may have ejected it). */
+int mc_machine_state_disc(const mc_machine *m);
+
 #endif /* MC_MACHINE_H */

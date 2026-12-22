@@ -24,6 +24,10 @@ jobs:
           - {platform: linux-x86_64, runner: ubuntu-22.04, file: livadix_libretro.so}
           - {platform: linux-aarch64, runner: ubuntu-22.04-arm, file: livadix_libretro.so}
           - {platform: windows-x86_64, runner: windows-latest, file: livadix_libretro.dll}
+          - {platform: macos-arm64, runner: macos-15, file: livadix_libretro.dylib, options: -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0}
+          - {platform: macos-x86_64, runner: macos-15, file: livadix_libretro.dylib, options: -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0}
+          - {platform: android-arm64-v8a, runner: ubuntu-22.04, file: livadix_libretro_android.so, abi: arm64-v8a}
+          - {platform: android-x86_64, runner: ubuntu-22.04, file: livadix_libretro_android.so, abi: x86_64}
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -33,7 +37,9 @@ jobs:
       - name: Configure
         run: |
           arch=; [ "$RUNNER_OS" = Windows ] && arch="-A x64"
-          cmake -S libretro -B build $arch -DCMAKE_BUILD_TYPE=Release -DGIT_VERSION=" ${GITHUB_SHA::7}"
+          android="${{ matrix.abi }}"
+          [ -n "$android" ] && arch="-DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake -DANDROID_ABI=$android -DANDROID_PLATFORM=android-21"
+          cmake -S libretro -B build $arch ${{ matrix.options }} -DCMAKE_BUILD_TYPE=Release -DGIT_VERSION=" ${GITHUB_SHA::7}"
       - name: Build
         run: cmake --build build --config Release --target livadix_libretro --parallel 4
       - name: Collect
@@ -41,9 +47,14 @@ jobs:
           mkdir out
           cp "$(find build -name ${{ matrix.file }} | head -n 1)" out/
           if [ "$RUNNER_OS" = Linux ]; then
-            strip out/*.so
+            if [ -n "${{ matrix.abi }}" ]; then "$ANDROID_NDK_LATEST_HOME"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip out/*.so; else strip out/*.so; fi
             nm -D --defined-only out/*.so
-            objdump -p out/*.so | grep NEEDED
+            readelf -d out/*.so | grep NEEDED
+          elif [ "$RUNNER_OS" = macOS ]; then
+            strip -x out/*.dylib
+            codesign --force --sign - out/*.dylib
+            nm -gU out/*.dylib
+            otool -L out/*.dylib
           fi
           ls -l out
       - uses: actions/upload-artifact@v4
@@ -67,6 +78,10 @@ jobs:
           cp art/livadix_libretro-linux-x86_64/livadix_libretro.so out/livadix_libretro_linux-x86_64.so
           cp art/livadix_libretro-linux-aarch64/livadix_libretro.so out/livadix_libretro_linux-aarch64.so
           cp art/livadix_libretro-windows-x86_64/livadix_libretro.dll out/livadix_libretro_windows-x86_64.dll
+          cp art/livadix_libretro-macos-arm64/livadix_libretro.dylib out/livadix_libretro_macos-arm64.dylib
+          cp art/livadix_libretro-macos-x86_64/livadix_libretro.dylib out/livadix_libretro_macos-x86_64.dylib
+          cp art/livadix_libretro-android-arm64-v8a/livadix_libretro_android.so out/livadix_libretro_android-arm64-v8a.so
+          cp art/livadix_libretro-android-x86_64/livadix_libretro_android.so out/livadix_libretro_android-x86_64.so
           cp livadix_libretro.info out/
           gh release delete libretro-latest -R "$GITHUB_REPOSITORY" -y --cleanup-tag || true
           gh release create libretro-latest -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \

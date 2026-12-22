@@ -93,7 +93,7 @@
 #define JIT_CALL
 #define JIT_FP_TO_SINGLE ppc_fp_to_single
 #define JIT_FP_FROM_SINGLE ppc_fp_from_single
-#elif defined(__linux__) && defined(__x86_64__)
+#elif (defined(__linux__) || defined(__APPLE__)) && defined(__x86_64__)
 /* Linux x86-64: the generated code keeps the Windows x64 calling convention
  * (arguments in RCX RDX R8 R9, RBX RBP RSI RDI R12-R15 and XMM6-XMM15 kept
  * across a call, 32 bytes of shadow space); the C functions it calls are
@@ -109,7 +109,7 @@
 #pragma GCC diagnostic ignored "-Wshadow"
 #define JIT_FP_TO_SINGLE jit_fp_to_single
 #define JIT_FP_FROM_SINGLE jit_fp_from_single
-#elif (defined(_M_ARM64) || defined(__aarch64__)) && (defined(_WIN32) || defined(__linux__))
+#elif (defined(_M_ARM64) || defined(__aarch64__)) && (defined(_WIN32) || defined(__linux__) || defined(__APPLE__))
 /* ARM64 (Windows, Linux): the same translator through a64emit.h, which
  * lowers each x86-64 operation to ARM64 instructions with the same effect;
  * the C functions are called with the platform's convention (AAPCS64). */
@@ -152,6 +152,20 @@ uint64_t ppc_decrementer_ticks(const ppc_cpu *c)
     if (c->decrementer_pending) return UINT64_MAX;
     return c->model == PPC_MODEL_601 ? (uint64_t)(c->dec / 128u) + 1u : (uint64_t)c->dec + 1u;
 }
+
+/* macOS: code memory is mapped with MAP_JIT, and on Apple silicon a thread
+ * may write to it or run it, not both at once (pthread_jit_write_protect_np). */
+#if MC_PPC_JIT && defined(__APPLE__)
+#include <pthread.h>
+#define JIT_MAP (MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_JIT)
+#elif MC_PPC_JIT && !defined(_WIN32)
+#define JIT_MAP (MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE)
+#endif
+#if MC_PPC_A64 && defined(__APPLE__)
+#define JIT_WRITE(on) pthread_jit_write_protect_np(!(on))
+#else
+#define JIT_WRITE(on) ((void)0)
+#endif
 
 #if !MC_PPC_JIT
 
@@ -2131,6 +2145,7 @@ static jblock *translate(ppc_jit *j, uint32_t pc, uint8_t *host, intptr_t addend
     g.b.end = j->code_end;
     g.block_pc = pc;
     g.nofast = 0;
+    JIT_WRITE(1);
     n = generate(&g, words, max);
 #if MC_PPC_A64
     if (g.b.bad && !g.b.overflow) {
@@ -2144,6 +2159,7 @@ static jblock *translate(ppc_jit *j, uint32_t pc, uint8_t *host, intptr_t addend
         if (g.b.bad) g.b.overflow = 1;
     }
 #endif
+    JIT_WRITE(0);
     if (g.b.overflow) {
         flush_code(j);
         return NULL;
@@ -2260,7 +2276,7 @@ static ppc_jit *jit_new(ppc_cpu *cpu, uint8_t *const *read_map, uint8_t *const *
 #ifdef _WIN32
     j->code = VirtualAlloc(NULL, CODE_SIZE, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
 #else
-    j->code = mmap(NULL, CODE_SIZE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    j->code = mmap(NULL, CODE_SIZE, PROT_READ | PROT_WRITE | PROT_EXEC, JIT_MAP, -1, 0);
     if (j->code == MAP_FAILED) j->code = NULL;
 #endif
     j->blocks = calloc(MAX_BLOCKS, sizeof *j->blocks);
@@ -2291,7 +2307,9 @@ static ppc_jit *jit_new(ppc_cpu *cpu, uint8_t *const *read_map, uint8_t *const *
     j->idle_enabled = 1;
     j->lm = (uint8_t)lm_mode(cpu);
     memset(j->fast, 0xff, sizeof j->fast);
+    JIT_WRITE(1);
     build_stubs(j);
+    JIT_WRITE(0);
     set_modes(j);
     take_snap(cpu, &j->snap);
     memcpy(j->soft_tlb, cpu->tlb, sizeof j->soft_tlb);

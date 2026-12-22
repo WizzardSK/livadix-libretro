@@ -35,6 +35,9 @@ struct mc_disk {
     int locked;                         /* mc_disk_set_locked */
     int blank;                          /* an audio CD: its data reads give zeros */
 };
+#ifdef MC_CHD
+#include "chd_image.h"
+#endif
 int mc_disk_readonly(const mc_disk *disk) { return !disk || !disk->writable; }
 const char *mc_disk_label(const mc_disk *disk) { return disk?disk->label:""; }
 static uint32_t be32(const uint8_t *p) { return ((uint32_t)p[0]<<24)|((uint32_t)p[1]<<16)|((uint32_t)p[2]<<8)|p[3]; }
@@ -144,6 +147,7 @@ typedef struct cd_track {
 } cd_track;
 struct mc_cd {
     FILE *files[CD_MAX_TRACKS];
+    struct mc_chd *chd;                     /* the image is a CHD: no files, a track's `offset` counts its frames */
     unsigned nfiles, ntracks;
     cd_track t[CD_MAX_TRACKS];
     uint32_t leadout;
@@ -175,8 +179,38 @@ static int has_suffix(const char *path, const char *suffix) {
 static void cd_free(struct mc_cd *cd) {
     if (!cd) return;
     for (unsigned i = 0; i < cd->nfiles; ++i) if (cd->files[i]) fclose(cd->files[i]);
+#ifdef MC_CHD
+    mc_chd_close(cd->chd);
+#endif
     free(cd);
 }
+#ifdef MC_CHD
+static struct mc_cd *open_chd(const char *path, const char **problem) {
+    struct mc_cd *cd = calloc(1, sizeof *cd);
+    *problem = NULL;
+    if (!cd) { *problem = "Out of memory"; return NULL; }
+    cd->cached = UINT32_MAX;
+    cd->volume[0] = cd->volume[1] = 0xFF;
+    cd->chd = mc_chd_open(path, problem);
+    if (!cd->chd) { cd_free(cd); return NULL; }
+    uint32_t lba = 0;
+    for (; cd->ntracks < mc_chd_tracks(cd->chd) && cd->ntracks < CD_MAX_TRACKS; ++cd->ntracks) {
+        const mc_chd_track *s = mc_chd_track_at(cd->chd, cd->ntracks);
+        cd_track *t = &cd->t[cd->ntracks];
+        t->number = s->number;
+        t->audio = s->audio;
+        t->bytes = s->bytes;
+        t->skip = s->skip;
+        t->offset = s->first;
+        if (cd->ntracks) lba += s->pregap;
+        t->start = lba;
+        t->length = s->frames;
+        lba += t->length;
+    }
+    cd->leadout = lba;
+    return cd;
+}
+#endif
 static int msf_frames(const char *p, uint32_t *frames) {
     unsigned m, sec, f;
     if (sscanf(p, "%u:%u:%u", &m, &sec, &f) != 3 || sec >= 60 || f >= 75) return 0;
@@ -288,12 +322,22 @@ mc_disk *mc_disk_open(const char *path, int writable, uint32_t sector_size, char
     if (sector_size != 512 && sector_size != 2048) { problem = "Sector size must be 512 or 2048"; goto fail; }
     if (writable && sector_size != 512) { problem = "ISO media is read-only"; goto fail; }
     if (writable && cue) { problem = "A CD image is read-only"; goto fail; }
-    if (cue) {
+#ifdef MC_CHD
+    const int chd = has_suffix(path, ".chd");
+#else
+    const int chd = 0;
+#endif
+    if (writable && chd) { problem = "A CD image is read-only"; goto fail; }
+    if (cue || chd) {
         /* The data view is track 1 (mc_disk_read in 2048-byte sectors). */
+#ifdef MC_CHD
+        d->cd = chd ? open_chd(path, &problem) : parse_cue(path, &problem);
+#else
         d->cd = parse_cue(path, &problem);
+#endif
         if (!d->cd) { if (!problem) problem = "Cannot open the cue sheet"; goto fail; }
         const cd_track *t = &d->cd->t[0];
-        d->file = d->cd->files[t->file];
+        d->file = d->cd->files[t->file];    /* NULL for a CHD */
         if (t->audio) {
             /* An audio CD: the data view spans the disc and reads zeros
              * (the System finds no volume there and asks for the TOC). */
@@ -372,7 +416,7 @@ const char *mc_disk_cue_sheet(const char *path, char *buffer, size_t capacity) {
     return path;
 }
 int mc_disk_same_file(const mc_disk *d, const char *path) {
-    if (!d || !path) return 0;
+    if (!d || !path || !d->file) return 0;
 #ifdef _WIN32
     HANDLE other = CreateFileA(path, 0, FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
     if (other == INVALID_HANDLE_VALUE) return 0;
@@ -395,6 +439,19 @@ static int byte_bounds(const mc_disk *d, uint64_t offset, uint64_t count, const 
 static int read_at(mc_disk *d, uint64_t offset, uint64_t count, void *buffer) {
     if (!byte_bounds(d,offset,count,buffer)) return 0;
     if (d->blank) { memset(buffer, 0, (size_t)count); return 1; }
+#ifdef MC_CHD
+    if (d->cd && d->cd->chd) {
+        const cd_track *t = &d->cd->t[0];
+        uint8_t *out = buffer;
+        while (count) {
+            const uint64_t sector = offset / 2048, within = offset % 2048;
+            const unsigned n = (unsigned)(count < 2048 - within ? count : 2048 - within);
+            if (!mc_chd_read(d->cd->chd, (uint32_t)(t->offset + sector), t->skip + (unsigned)within, n, out)) return 0;
+            out += n; offset += n; count -= n;
+        }
+        return 1;
+    }
+#endif
     if (d->raw) {
         uint8_t *out = buffer;
         while (count) {
@@ -500,6 +557,13 @@ static const int16_t *audio_frame(struct mc_cd *cd, uint32_t lba) {
         const cd_track *t = &cd->t[i];
         if (!t->audio || lba < t->start || lba >= t->start + t->length) continue;
         uint8_t b[RAW_SECTOR];
+#ifdef MC_CHD
+        if (cd->chd) {
+            if (mc_chd_read(cd->chd, (uint32_t)t->offset + (lba - t->start), 0, RAW_SECTOR, b))
+                for (unsigned k = 0; k < CD_FRAME_SAMPLES * 2; ++k) cd->cache[k] = (int16_t)(b[2 * k] << 8 | b[2 * k + 1]);
+            break;
+        }
+#endif
         FILE *f = cd->files[t->file];
         if (!seek_file(f, (int64_t)(t->offset + (uint64_t)(lba - t->start) * RAW_SECTOR), SEEK_SET) && fread(b, 1, RAW_SECTOR, f) == RAW_SECTOR)
             for (unsigned k = 0; k < CD_FRAME_SAMPLES * 2; ++k) cd->cache[k] = (int16_t)(b[2 * k] | b[2 * k + 1] << 8);
@@ -676,4 +740,37 @@ size_t mc_disk_mix(mc_disk *d, int16_t *stereo, size_t have, size_t frames, uint
         cd->cursor += step;
     }
     return out;
+}
+
+/* The audio player for a saved state; its times are on the machine's clock. */
+void mc_disk_player_get(const mc_disk *d, mc_disk_player *p) {
+    memset(p, 0, sizeof *p);
+    if (!d || !d->cd) return;
+    const struct mc_cd *cd = d->cd;
+    p->state = cd->state;
+    p->scan_step = cd->scan_step;
+    p->play_start = cd->play_start;
+    p->play_end = cd->play_end;
+    p->scan_start = cd->scan_start;
+    p->stopped = cd->stopped;
+    p->t0 = cd->t0;
+    p->paused = cd->paused;
+    p->cursor = cd->cursor;
+    p->volume[0] = cd->volume[0];
+    p->volume[1] = cd->volume[1];
+}
+void mc_disk_player_set(mc_disk *d, const mc_disk_player *p) {
+    if (!d || !d->cd) return;
+    struct mc_cd *cd = d->cd;
+    cd->state = p->state;
+    cd->scan_step = p->scan_step;
+    cd->play_start = p->play_start;
+    cd->play_end = p->play_end;
+    cd->scan_start = p->scan_start;
+    cd->stopped = p->stopped;
+    cd->t0 = p->t0;
+    cd->paused = p->paused;
+    cd->cursor = p->cursor;
+    cd->volume[0] = p->volume[0];
+    cd->volume[1] = p->volume[1];
 }

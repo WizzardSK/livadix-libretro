@@ -86,4 +86,14 @@ void mc_disk_set_volume(mc_disk *disk, uint8_t left, uint8_t right);
  * machine's sound; up to `frames` in all are returned, the rest of them
  * silence and the disc's audio, as far as guest time has gone. */
 size_t mc_disk_mix(mc_disk *disk, int16_t *stereo, size_t have, size_t frames, uint32_t rate);
+/* The player's state, for a saved machine (zeros for an image without tracks). */
+typedef struct mc_disk_player {
+    int32_t state, scan_step;
+    uint32_t play_start, play_end, scan_start, stopped;
+    uint64_t t0, paused;
+    double cursor;
+    uint8_t volume[8];
+} mc_disk_player;
+void mc_disk_player_get(const mc_disk *disk, mc_disk_player *player);
+void mc_disk_player_set(mc_disk *disk, const mc_disk_player *player);
 #endif
