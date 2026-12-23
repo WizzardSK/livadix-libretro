@@ -1,5 +1,5 @@
-/* livadix_libretro: the Bandai Pippin, the Quadra 605 and the Power Macintosh 6100 and G3 of
- * Livadix as a libretro core.
+/* livadix_libretro: the Bandai Pippin and every Macintosh model of Livadix
+ * (src/core/models.c) as a libretro core.
  *
  * The machine interface (src/core/machine.h) has no wall clock and no SDL;
  * this file runs it one sixtieth of a second of guest time per retro_run and
@@ -53,7 +53,9 @@ static unsigned picture_w = 640, picture_h = 480;
 static uint64_t deadline;
 static bool powered_off;         /* the machine switched itself off or failed */
 
-static struct { bool startup_sound, jit, macintosh, g3, quadra, mac_accelerator; unsigned ram_mb, trackball, mac_ram_mb, mac_mhz; int rom; } option;
+static struct { bool startup_sound, jit, macintosh, g3, quadra, mac_accelerator; unsigned ram_mb, trackball, mac_ram_mb, mac_mhz; int rom;
+                const mc_model *model; /* any other model of the Machine option (NULL: the Pippin or one of the three above) */
+} option;
 enum { ROM_AUTO, ROM_RETAIL, ROM_DEVELOPMENT };
 
 static void fallback_log(enum retro_log_level level, const char *format, ...) {
@@ -81,10 +83,12 @@ static struct retro_core_option_v2_category categories[] = {
 };
 static struct retro_core_option_v2_definition definitions[] = {
     {"livadix_machine", "Machine (Restart)", "Machine (Restart)",
-     "The Bandai Pippin console, or a Macintosh for Macintosh CDs: the Quadra 605 (a 68040, System 7.1 to 8.1) for older programs, the "
-     "Power Macintosh 6100 (System 7.1.2 to 9.1) or, for later programs, the G3 (Mac OS 8 to 9.2). A Macintosh needs its ROM and a hard "
-     "disk image with a System, macintosh.img (Quadra 605 and 6100) or macintosh-g3.img, in "
-     "system/livadix. It has no save states.",
+     "The Bandai Pippin console, or a Macintosh for Macintosh CDs and floppies: the Quadra 605 (a 68040, System 7.1 to 8.1) for older "
+     "programs, the Power Macintosh 6100 (System 7.1.2 to 9.1) or, for later programs, the G3 (Mac OS 8 to 9.2), or any other model "
+     "Livadix emulates, from the Macintosh 128K on. A Macintosh needs its ROM in system/livadix, and a hard disk image with a System: "
+     "macintosh.img (Quadra 605 and 6100), macintosh-g3.img (G3), and for another model <model>.img (its key, such as mac-plus.img), "
+     "else macintosh.img. A model without a hard disk starts from a start-up floppy or CD. The other models run with their own memory "
+     "and clock. A Macintosh has no save states.",
      NULL, "system", {{"pippin", "Bandai Pippin"}, {"macintosh_quadra", "Macintosh Quadra 605"}, {"macintosh", "Power Macintosh 6100"}, {"macintosh_g3", "Power Macintosh G3"}, {NULL, NULL}}, "pippin"},
     {"livadix_rom", "Console ROM (Restart)", "Console ROM (Restart)",
      "The retail ROM starts only the discs Apple signed, as the console did. The development ROM starts any Pippin disc. "
@@ -114,6 +118,12 @@ static struct retro_core_option_v2_definition definitions[] = {
      "The clock of the Power Macintosh G3's PowerPC 750. The original's 266 MHz need a fast host; when the sound stutters, take less.",
      NULL, "macintosh",
      {{"80", "80 MHz"}, {"120", "120 MHz"}, {"160", "160 MHz"}, {"200", "200 MHz"}, {"266", "266 MHz (Original)"}, {NULL, NULL}}, "120"},
+    {"livadix_model_memory", "Other Models' Memory (Restart)", "Other Models' Memory (Restart)",
+     "The memory of a model the three options above do not cover. The model's own takes what standalone Livadix gives it, which on "
+     "some is too little for System 7.5 and later; a larger size gets the largest the model takes up to it.",
+     NULL, "macintosh",
+     {{"default", "Model's Own"}, {"8", "8 MB"}, {"16", "16 MB"}, {"32", "32 MB"}, {"64", "64 MB"}, {"128", "128 MB"}, {"256", "256 MB"},
+      {"max", "Largest It Takes"}, {NULL, NULL}}, "default"},
     {"livadix_mac_68k", "Fast 68k Code (Restart)", "Fast 68k Code (Restart)",
      "Run programs and System parts written for 68k Macintoshes on Livadix's own 68k processor instead of the emulator in the ROM: faster.",
      NULL, "macintosh", {{"enabled", NULL}, {"disabled", NULL}, {NULL, NULL}}, "enabled"},
@@ -131,17 +141,39 @@ static struct retro_core_option_v2_definition definitions[] = {
 };
 static struct retro_core_options_v2 options_v2 = {categories, definitions};
 
+/* The Machine option's values: the Pippin and the three Macintoshes of
+ * the first version (their keys stay, for saved option files), then every
+ * other model Livadix emulates. */
+static void add_models(void) {
+    struct retro_core_option_value *values = definitions[0].values;
+    size_t n = 0;
+    while (values[n].value) n++;
+    for (size_t i = 0; i < mc_model_count(); i++) {
+        const mc_model *m = mc_model_entry(i);
+        if (m->console || mc_model_builtin(m) || !mc_machine_emulated(m) || !strcmp(m->key, "quadra-605") ||
+            !strcmp(m->key, "power-macintosh-6100") || !strcmp(m->key, "power-macintosh-g3"))
+            continue;
+        if (n + 1 >= RETRO_NUM_CORE_OPTION_VALUES_MAX) break;
+        values[n].value = m->key;
+        values[n].label = m->name;
+        n++;
+    }
+    values[n].value = values[n].label = NULL;
+}
+
 static void set_options(void) {
     unsigned version = 0;
+    static bool models_added;
+    if (!models_added) { add_models(); models_added = true; }
     if (environ_cb(RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION, &version) && version >= 2) {
         environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2, &options_v2);
         return;
     }
     static struct retro_variable variables[sizeof definitions / sizeof *definitions];
-    static char text[sizeof definitions / sizeof *definitions][256];
+    static char text[sizeof definitions / sizeof *definitions][4096];   /* the Machine option lists over 100 models */
     for (size_t i = 0; definitions[i].key; i++) {
         size_t n = (size_t)snprintf(text[i], sizeof text[i], "%s; %s", definitions[i].desc, definitions[i].default_value);
-        for (size_t v = 0; definitions[i].values[v].value; v++)
+        for (size_t v = 0; definitions[i].values[v].value && n < sizeof text[i]; v++)
             if (strcmp(definitions[i].values[v].value, definitions[i].default_value))
                 n += (size_t)snprintf(text[i] + n, sizeof text[i] - n, "|%s", definitions[i].values[v].value);
         variables[i].key = definitions[i].key;
@@ -165,12 +197,30 @@ static void read_options(void) {
     const char *model = get_option("livadix_machine", "pippin");
     option.g3 = !strcmp(model, "macintosh_g3");
     option.quadra = !strcmp(model, "macintosh_quadra");
-    option.macintosh = option.g3 || option.quadra || !strcmp(model, "macintosh");
+    option.model = NULL;
+    if (!option.g3 && !option.quadra && strcmp(model, "macintosh") && strcmp(model, "pippin")) {
+        const mc_model *m = mc_model_find(model);
+        if (m && !m->console && mc_machine_emulated(m)) option.model = m;
+    }
+    option.macintosh = option.g3 || option.quadra || option.model || !strcmp(model, "macintosh");
     option.mac_ram_mb = (unsigned)atoi(option.g3 ? get_option("livadix_g3_memory", "128") :
                                        option.quadra ? get_option("livadix_quadra_memory", "36") : get_option("livadix_mac_memory", "40"));
     option.mac_mhz = (unsigned)atoi(option.g3 ? get_option("livadix_g3_speed", "120") :
                                      option.quadra ? get_option("livadix_quadra_speed", "25") : get_option("livadix_mac_speed", "60"));
     option.mac_accelerator = strcmp(get_option("livadix_mac_68k", "enabled"), "disabled") != 0;
+    if (option.model) {     /* 0: the model's own; else the largest whole-MB size it takes up to the one asked */
+        const char *want = get_option("livadix_model_memory", "default");
+        uint32_t kb[64];
+        const size_t count = mc_machine_ram_sizes(option.model, kb, sizeof kb / sizeof *kb);
+        const uint32_t limit = !strcmp(want, "max") ? UINT32_MAX : (uint32_t)atoi(want) * 1024u;
+        uint32_t best = 0, least = 0;
+        for (size_t i = 0; limit && i < count; i++) {
+            if (kb[i] % 1024) continue;
+            if (!least || kb[i] < least) least = kb[i];
+            if (kb[i] <= limit && kb[i] > best) best = kb[i];
+        }
+        option.mac_ram_mb = (best ? best : least) / 1024;
+    }
 }
 
 /* --- the ROM -------------------------------------------------------------------- */
@@ -214,8 +264,7 @@ static uint8_t *join_chips(const char *folder) {
     return rom;
 }
 
-static uint8_t *find_rom(const char *folder, uint32_t sum) {
-    const uint32_t size = sum == ROM_QUADRA_SUM ? ROM_QUADRA_SIZE : ROM_SIZE;
+static uint8_t *find_rom(const char *folder, uint32_t sum, uint32_t size) {
     const mc_known_rom *known = mc_romdb_find(sum, size);
     const mc_rom_file *file = known ? mc_rom_index_rom(&roms, known) : NULL;
     uint8_t *rom = file ? read_file(file->path, size) : NULL;
@@ -237,13 +286,26 @@ static bool load_rom(void) {
     snprintf(folder, sizeof folder, "%s" SEP "livadix" SEP, system && *system ? system : ".");
     const char *folders[1] = {folder};
     if (!mc_rom_index_scan(&roms, folders, 1)) return false;
-    if (option.macintosh) rom_image = find_rom(folder, option.g3 ? ROM_G3_SUM : option.quadra ? ROM_QUADRA_SUM : ROM_MACINTOSH_SUM);
-    else if (option.rom != ROM_DEVELOPMENT) rom_image = find_rom(folder, ROM_RETAIL_SUM);
-    if (!rom_image && !option.macintosh && option.rom != ROM_RETAIL) rom_image = find_rom(folder, ROM_DEVELOPMENT_SUM);
-    rom_size = option.quadra ? ROM_QUADRA_SIZE : ROM_SIZE;
+    const mc_known_rom *known = option.model ? mc_model_rom(option.model) : NULL;
+    if (option.model) rom_image = known ? find_rom(folder, known->checksum, known->size) : NULL;
+    else if (option.macintosh)
+        rom_image = option.quadra ? find_rom(folder, ROM_QUADRA_SUM, ROM_QUADRA_SIZE) :
+                    find_rom(folder, option.g3 ? ROM_G3_SUM : ROM_MACINTOSH_SUM, ROM_SIZE);
+    else if (option.rom != ROM_DEVELOPMENT) rom_image = find_rom(folder, ROM_RETAIL_SUM, ROM_SIZE);
+    if (!rom_image && !option.macintosh && option.rom != ROM_RETAIL) rom_image = find_rom(folder, ROM_DEVELOPMENT_SUM, ROM_SIZE);
+    rom_size = option.model ? (known ? known->size : 0) : option.quadra ? ROM_QUADRA_SIZE : ROM_SIZE;
     if (rom_image) {
         log_cb(RETRO_LOG_INFO, "[Livadix] ROM %02X%02X%02X%02X\n", rom_image[0], rom_image[1], rom_image[2], rom_image[3]);
         return true;
+    }
+    if (option.model) {
+        char text[512];
+        if (known)
+            snprintf(text, sizeof text, "No %s ROM found: put it (%u KB, checksum %08X, %s) in system/livadix.", option.model->name,
+                     (unsigned)(known->size / 1024), (unsigned)known->checksum, known->file);
+        else snprintf(text, sizeof text, "No %s ROM is known.", option.model->name);
+        message(text);
+        return false;
     }
     message(option.g3 ? "No Power Macintosh G3 ROM found: put it (4 MB, checksum 78F57389) in system/livadix." :
             option.quadra ? "No Quadra 605 ROM found: put it (1 MB, checksum FF7439EE) in system/livadix." : option.macintosh ? "No Power Macintosh 6100 ROM found: put it (4 MB, checksum 9FEB69B3) in system/livadix." :
@@ -286,13 +348,42 @@ static void read_playlist(const char *path) {
     fclose(f);
 }
 
+/* A floppy image by its name: raw or DiskCopy 4.2 (mc_disk_floppy checks
+ * its size). Everything else goes into the CD-ROM drive. */
+static bool floppy_name(const char *path) {
+    static const char *const extensions[] = {"dsk", "image", "img", "dc42", "diskcopy", "ima", NULL};
+    for (size_t i = 0; extensions[i]; i++)
+        if (has_extension(path, extensions[i])) return true;
+    return false;
+}
+
+/* Where the medium in the drive is: a floppy drive or the CD-ROM drive. */
+static mc_media_kind inside_kind = MC_MEDIA_CDROM;
+
 static bool insert_disc(unsigned index) {
     char error[512] = "", sheet[PATH_MAX_], text[PATH_MAX_ + 600];
     if (!machine || index >= disc_count || !discs[index][0]) return true;   /* an empty tray */
+    if (floppy_name(discs[index])) {
+        mc_disk *floppy = mc_disk_open(discs[index], 0, 512, error, sizeof error);
+        if (floppy && mc_disk_floppy(floppy)) {
+            if (mc_machine_insert(machine, MC_MEDIA_FLOPPY, 0, floppy, error, sizeof error)) {
+                disc_inside = (int)index;
+                inside_kind = MC_MEDIA_FLOPPY;
+                return true;
+            }
+            mc_disk_close(floppy);
+            snprintf(text, sizeof text, "%s: %s", file_name(discs[index]), error);
+            message(text);
+            return false;
+        }
+        if (floppy) mc_disk_close(floppy);
+        error[0] = 0;
+    }
     const char *path = mc_disk_cue_sheet(discs[index], sheet, sizeof sheet);
     mc_disk *disk = mc_disk_open(path, 0, 2048, error, sizeof error);
     if (disk && mc_machine_insert(machine, MC_MEDIA_CDROM, 0, disk, error, sizeof error)) {
         disc_inside = (int)index;
+        inside_kind = MC_MEDIA_CDROM;
         return true;
     }
     if (disk) mc_disk_close(disk);
@@ -304,7 +395,7 @@ static bool insert_disc(unsigned index) {
 static bool set_eject_state(bool ejected) {
     if (ejected == tray_open) return true;
     if (ejected) {
-        if (machine) mc_machine_eject(machine, MC_MEDIA_CDROM, 0);
+        if (machine) mc_machine_eject(machine, inside_kind, 0);
         tray_open = true;
         return true;
     }
@@ -378,6 +469,10 @@ static void set_save_path(const char *content) {
     environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &saves);
     /* The board reads this file when it is built and writes it when it is closed. */
     config.nvram_private = 1;
+    if (option.model) {         /* per model: its PRAM is not another's */
+        snprintf(config.nvram, sizeof config.nvram, "%s" SEP "livadix-%s.nvram", saves && *saves ? saves : ".", option.model->key);
+        return;
+    }
     if (option.macintosh) {     /* its settings go with the one hard disk */
         snprintf(config.nvram, sizeof config.nvram, "%s" SEP "%s.nvram", saves && *saves ? saves : ".",
                  option.g3 ? "livadix-macintosh-g3" : option.quadra ? "livadix-macintosh-quadra" : "livadix-macintosh");
@@ -389,10 +484,49 @@ static void set_save_path(const char *content) {
 
 /* The Macintosh's start-up disk, written as the System writes it. Without
  * one it starts from a CD that holds a System. */
+static FILE *open_hard_disk(const char *name, char *path, size_t capacity);
+static bool unpack_failed;      /* open_hard_disk said why it has no disk */
+
 static bool insert_hard_disk(void) {
+    char own[96];
     const char *name = option.g3 ? "macintosh-g3.img" : "macintosh.img";
     char path[PATH_MAX_], error[512] = "", text[PATH_MAX_ + 600];
-    snprintf(path, sizeof path, "%s%s", folder, name);
+    FILE *f = NULL;
+    unpack_failed = false;
+    if (!mc_machine_drives(machine, MC_MEDIA_DISK)) return true;    /* the 128K and 512K have no SCSI port */
+    if (option.model) {     /* its own disk, else the shared one */
+        snprintf(own, sizeof own, "%s.img", option.model->key);
+        f = open_hard_disk(own, path, sizeof path);
+        if (f) name = own;
+    }
+    if (!f) f = open_hard_disk(name, path, sizeof path);
+    if (!f && unpack_failed) return true;   /* it goes on without, as without a disk */
+    if (!f && option.model) {
+        snprintf(text, sizeof text, "No hard disk: put an image with a System as %s or macintosh.img in system/livadix. "
+                 "Only start-up floppies and CDs work without it.", own);
+        message(text);
+        return true;
+    }
+    if (f) {
+        fclose(f);
+        mc_disk *disk = mc_disk_open(path, 1, 512, error, sizeof error);
+        if (disk && mc_machine_insert(machine, MC_MEDIA_DISK, 0, disk, error, sizeof error)) return true;
+        if (disk) mc_disk_close(disk);
+        snprintf(text, sizeof text, "%s: %s", name, error);
+        message(text);
+        return false;
+    }
+    snprintf(text, sizeof text, "No hard disk: put an image with a System as %s in system/livadix. Only start-up CDs work without it.", name);
+    message(text);
+    return true;
+}
+
+/* NAME in system/livadix, opened for reading; a disk in MAME's format (its
+ * mac_hdd list) beside it as NAME without .img plus .chd is unpacked into it
+ * first, once. NULL when neither is there or the unpacking failed (said). */
+static FILE *open_hard_disk(const char *name, char *path, size_t capacity) {
+    char text[PATH_MAX_ + 600];
+    snprintf(path, capacity, "%s%s", folder, name);
     FILE *f = fopen(path, "rb");
     if (!f) {       /* a disk in MAME's format (its mac_hdd list) is unpacked, once */
         char chd[PATH_MAX_ + 8];
@@ -405,23 +539,13 @@ static bool insert_hard_disk(void) {
             if (problem) {
                 snprintf(text, sizeof text, "%s: %s", file_name(chd), problem);
                 message(text);
-                return true;
+                unpack_failed = true;
+                return NULL;
             }
             f = fopen(path, "rb");
         }
     }
-    if (!f) {
-        snprintf(text, sizeof text, "No hard disk: put an image with a System as %s in system/livadix. Only start-up CDs work without it.", name);
-        message(text);
-        return true;
-    }
-    fclose(f);
-    mc_disk *disk = mc_disk_open(path, 1, 512, error, sizeof error);
-    if (disk && mc_machine_insert(machine, MC_MEDIA_DISK, 0, disk, error, sizeof error)) return true;
-    if (disk) mc_disk_close(disk);
-    snprintf(text, sizeof text, "%s: %s", name, error);
-    message(text);
-    return false;
+    return f;
 }
 
 static bool start(void) {
@@ -432,6 +556,7 @@ static bool start(void) {
     deadline = mc_machine_time(machine);
     tray_open = false;
     disc_inside = -1;
+    inside_kind = MC_MEDIA_CDROM;
     if (option.macintosh && !insert_hard_disk()) return false;
     return insert_disc(disc_index);
 }
@@ -612,7 +737,7 @@ RETRO_API void retro_get_system_info(struct retro_system_info *info) {
     memset(info, 0, sizeof *info);
     info->library_name = "Livadix";
     info->library_version = CORE_VERSION;
-    info->valid_extensions = "cue|chd|bin|iso|toast|cdr|m3u";
+    info->valid_extensions = "cue|chd|bin|iso|toast|cdr|m3u|dsk|image|img|dc42|diskcopy|ima";
     info->need_fullpath = true;
 }
 
@@ -622,7 +747,7 @@ RETRO_API void retro_get_system_av_info(struct retro_system_av_info *info) {
     info->geometry.base_height = picture_h;
     info->geometry.max_width = 2048;
     info->geometry.max_height = 2048;
-    info->geometry.aspect_ratio = 4.0f / 3.0f;
+    info->geometry.aspect_ratio = (float)picture_w / (float)picture_h;   /* square pixels: 512x342 on a compact Mac */
     info->timing.fps = FPS;
     info->timing.sample_rate = OUT_RATE;
 }
@@ -670,7 +795,14 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game) {
 
     if (!load_rom()) { retro_unload_game(); return false; }
     const bool development = rom_image[0] == 0x2B && rom_image[1] == 0xF6;
-    const int n = option.g3 ?
+    const bool ppc = option.model && mc_model_ppc(option.model);
+    char ram[32] = "";
+    if (option.model && option.mac_ram_mb) snprintf(ram, sizeof ram, ", ram_mb: %u", option.mac_ram_mb);
+    const int n = option.model ?
+        snprintf(yaml, sizeof yaml, "model: %s\nemulation: {startup_sound: %s%s%s%s%s%s}\nsound: {floppy: false}\n", option.model->key,
+                 option.startup_sound ? "true" : "false", ram, ppc ? ", jit: " : "", ppc ? (option.jit ? "true" : "false") : "",
+                 ppc ? ", m68k_accelerator: " : "", ppc ? (option.mac_accelerator ? "true" : "false") : "") :
+        option.g3 ?
         snprintf(yaml, sizeof yaml, "model: power-macintosh-g3\nemulation: {ram_mb: %u, jit: %s, startup_sound: %s, m68k_accelerator: %s, "
                  "cpu_mhz: %u}\nvideo: {resolution: 800x600, depth: 16}\nsound: {floppy: false}\n", option.mac_ram_mb,
                  option.jit ? "true" : "false", option.startup_sound ? "true" : "false", option.mac_accelerator ? "true" : "false",
@@ -695,6 +827,16 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game) {
     if (option.g3) {     /* its hard disk and its CD-ROM drive are on the ATA buses */
         config.disk_count = 1;
         config.disks[0].bus = config.cdrom_bus = MC_BUS_ATA;
+    }
+    if (option.model) {  /* the internal IDE disk and the bay's ATAPI CD-ROM drive of the models that have them */
+        const unsigned features = mc_machine_features(option.model);
+        if (features & MC_FEATURE_ATA_DISK) {
+            config.disk_count = 1;
+            config.disks[0].bus = MC_BUS_ATA;
+        }
+        /* a CD-ROM drive in the media bay takes the floppy drive's place: not for a floppy */
+        if ((features & MC_FEATURE_ATA_CD) && !((features & MC_FEATURE_MEDIA_BAY) && floppy_name(discs[disc_index])))
+            config.cdrom_bus = MC_BUS_ATA;
     }
     set_save_path(game->path);
     if (!start()) { retro_unload_game(); return false; }
