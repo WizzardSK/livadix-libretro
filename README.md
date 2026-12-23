@@ -8,7 +8,7 @@ This is a fork of [md0-code/Livadix](https://github.com/md0-code/Livadix). The l
 
 ## Downloads
 
-The [libretro-latest](https://github.com/WizzardSK/livadix-libretro/releases/tag/libretro-latest) release has the core for Linux (x86_64, aarch64), Windows x86_64, macOS (Apple silicon, Intel) and Android (arm64-v8a, x86_64). Put the file for your system into RetroArch's `cores` folder under its plain name (`livadix_libretro.so`, `.dll` or `.dylib`, on Android `livadix_libretro_android.so`) and `livadix_libretro.info` into `info`.
+The [libretro-latest](https://github.com/WizzardSK/livadix-libretro/releases/tag/libretro-latest) release has the core for Linux (x86_64, aarch64), Windows x86_64, macOS (Apple silicon, Intel) and Android (arm64-v8a, x86_64). Put the file for your system into RetroArch's `cores` folder under its plain name (`livadix_libretro.so`, `.dll` or `.dylib`, on Android `livadix_libretro_android.so`) and `livadix_libretro.info` into `info`. Content can come from anywhere RetroArch opens files, also from a folder picked through Android's storage access (`saf://` paths): the core reads discs, floppies, cue sheets with their tracks, CHDs and `.m3u` playlists through RetroArch's VFS. The ROMs and hard disk images in `system/livadix` stay on plain paths.
 
 ## System files
 

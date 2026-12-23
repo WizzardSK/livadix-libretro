@@ -767,7 +767,7 @@ static int inspect(const char *path, mc_volume_info *info, mc_volume_code *code,
     if (!v.disk) return 0;
     info->bytes = mc_disk_sectors(v.disk) * 512u;
     /* A DiskCopy 4.2 header: mc_disk_open took the data after it. */
-    FILE *f = fopen(path, "rb");
+    FILE *f = mc_file_open(path, "rb");
     if (f) {
         uint8_t h[0x54];
         if (fread(h, 1, sizeof h, f) == sizeof h && h[0] <= 63 && h[0x52] == 1 && h[0x53] == 0 &&

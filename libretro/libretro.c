@@ -10,6 +10,7 @@
 
 #include "machine.h"
 #include "romdb.h"
+#include "vfs_file.h"
 #include "../src/app/shutdown.h"
 
 #include <ctype.h>
@@ -340,14 +341,14 @@ static const char *file_name(const char *path) {
 }
 
 static void read_playlist(const char *path) {
-    FILE *f = fopen(path, "r");
+    FILE *f = mc_file_open(path, "r");
     char line[PATH_MAX_];
     if (!f) return;
     while (disc_count < MAX_DISCS && fgets(line, sizeof line, f)) {
         size_t n = strlen(line);
         while (n && isspace((unsigned char)line[n - 1])) line[--n] = 0;
         if (!n || line[0] == '#') continue;
-        const bool absolute = line[0] == '/' || line[0] == '\\' || (isalpha((unsigned char)line[0]) && line[1] == ':');
+        const bool absolute = line[0] == '/' || line[0] == '\\' || (isalpha((unsigned char)line[0]) && line[1] == ':') || mc_path_is_uri(line);
         const int folder = absolute ? 0 : (int)(file_name(path) - path);
         if ((size_t)folder + n >= PATH_MAX_) continue;
         memcpy(discs[disc_count], path, (size_t)folder);
@@ -765,6 +766,7 @@ RETRO_API void retro_set_environment(retro_environment_t cb) {
     environ_cb = cb;
     struct retro_log_callback log;
     log_cb = cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &log) ? log.log : fallback_log;
+    livadix_vfs_init(cb);
     set_options();
 }
 RETRO_API void retro_set_video_refresh(retro_video_refresh_t cb) { video_cb = cb; }

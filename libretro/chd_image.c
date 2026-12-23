@@ -3,6 +3,7 @@
 #define _FILE_OFFSET_BITS 64
 #define _POSIX_C_SOURCE 200809L
 #include "chd_image.h"
+#include "disk.h"
 
 #include <libchdr/chd.h>
 
@@ -21,6 +22,7 @@
 
 struct mc_chd {
     chd_file *file;
+    FILE *stream;       /* a frontend's file (mc_file_open_hook), which chd_close leaves open */
     uint8_t *hunk;
     uint32_t hunk_bytes, hunks, loaded;     /* `loaded`: the hunk in `hunk`, UINT32_MAX none */
     unsigned ntracks;
@@ -72,7 +74,12 @@ mc_chd *mc_chd_open(const char *path, const char **problem) {
     mc_chd *c = calloc(1, sizeof *c);
     if (!c) { *problem = "Out of memory"; return NULL; }
     c->loaded = UINT32_MAX;
-    const chd_error e = chd_open(path, CHD_OPEN_READ, NULL, &c->file);
+    chd_error e;
+    if (mc_path_is_uri(path)) {     /* through the frontend: libchdr reads the stream */
+        c->stream = mc_file_open(path, "rb");
+        e = c->stream ? chd_open_file(c->stream, CHD_OPEN_READ, NULL, &c->file) : CHDERR_FILE_NOT_FOUND;
+    } else
+        e = chd_open(path, CHD_OPEN_READ, NULL, &c->file);
     if (e != CHDERR_NONE) {
         *problem = e == CHDERR_REQUIRES_PARENT ? "The CHD needs its parent, which Livadix does not support" : "Cannot open the CHD";
         c->file = NULL;
@@ -92,6 +99,7 @@ mc_chd *mc_chd_open(const char *path, const char **problem) {
 void mc_chd_close(mc_chd *c) {
     if (!c) return;
     if (c->file) chd_close(c->file);
+    if (c->stream) fclose(c->stream);
     free(c->hunk);
     free(c);
 }

@@ -3,6 +3,15 @@
 #include <stddef.h>
 #include <stdint.h>
 typedef struct mc_disk mc_disk;
+#include <stdio.h>
+/* Opens an image file, as fopen does. A path with a scheme ("saf://...",
+ * "content://..."), which only the libretro frontend can open, goes to
+ * mc_file_open_hook when the frontend set one; every image Livadix reads
+ * (disk images, cue sheets and the files they name, CHDs) is opened so. */
+FILE *mc_file_open(const char *path, const char *mode);
+extern FILE *(*mc_file_open_hook)(const char *path, const char *mode);
+/* Whether a path has a scheme ("saf://..."). */
+int mc_path_is_uri(const char *path);
 /* Host backing store. A writable disk writes guest writes into the image file
  * itself; otherwise the image is opened read-only. ISO media use 2048-byte
  * sectors and are always read-only: an image of the data sectors, an image

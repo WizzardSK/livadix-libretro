@@ -38,6 +38,18 @@ struct mc_disk {
 #ifdef MC_CHD
 #include "chd_image.h"
 #endif
+FILE *(*mc_file_open_hook)(const char *path, const char *mode);
+int mc_path_is_uri(const char *path) {
+    /* RFC 3986: a letter, then letters, digits, '+', '-' or '.', then "://" */
+    if (!path || !((*path >= 'a' && *path <= 'z') || (*path >= 'A' && *path <= 'Z'))) return 0;
+    const char *p = path + 1;
+    while ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || *p == '+' || *p == '-' || *p == '.') ++p;
+    return !strncmp(p, "://", 3);
+}
+FILE *mc_file_open(const char *path, const char *mode) {
+    if (mc_file_open_hook && mc_path_is_uri(path)) return mc_file_open_hook(path, mode);
+    return fopen(path, mode);
+}
 int mc_disk_readonly(const mc_disk *disk) { return !disk || !disk->writable; }
 const char *mc_disk_label(const mc_disk *disk) { return disk?disk->label:""; }
 static uint32_t be32(const uint8_t *p) { return ((uint32_t)p[0]<<24)|((uint32_t)p[1]<<16)|((uint32_t)p[2]<<8)|p[3]; }
@@ -223,7 +235,7 @@ static struct mc_cd *parse_cue(const char *path, const char **problem) {
     if (!cd) { *problem = "Out of memory"; return NULL; }
     cd->cached = UINT32_MAX;
     cd->volume[0] = cd->volume[1] = 0xFF;
-    FILE *cue = fopen(path, "rb");
+    FILE *cue = mc_file_open(path, "rb");
     if (!cue) { free(cd); return NULL; }
     unsigned files = 0;
     *problem = NULL;
@@ -271,11 +283,11 @@ static struct mc_cd *parse_cue(const char *path, const char **problem) {
         if (folder + strlen(names[k]) >= sizeof image || strlen(path) + 1 >= sizeof image) { *problem = "The cue sheet's path is too long"; break; }
         memcpy(image, path, folder);
         strcpy(image + folder, names[k]);
-        cd->files[k] = fopen(image, "rb");
+        cd->files[k] = mc_file_open(image, "rb");
         if (!cd->files[k] && files == 1) {
             strcpy(image, path);
             strcpy(image + strlen(image) - 4, ".bin");
-            cd->files[k] = fopen(image, "rb");
+            cd->files[k] = mc_file_open(image, "rb");
         }
         cd->nfiles = k + 1;
         if (!cd->files[k]) *problem = "Cannot open the image file the cue sheet names";
@@ -352,9 +364,9 @@ mc_disk *mc_disk_open(const char *path, int writable, uint32_t sector_size, char
         if (!d->sectors || 2048 % sector_size) { problem = "The cue sheet's data track is empty"; goto fail; }
         goto named;
     }
-    d->file = fopen(path, writable ? "r+b" : "rb");
+    d->file = mc_file_open(path, writable ? "r+b" : "rb");
     if (!d->file && writable) {
-        FILE *probe = fopen(path, "rb");
+        FILE *probe = mc_file_open(path, "rb");
         if (probe) {
             fclose(probe);
             problem = "Cannot open disk image for writing (read-only file or in use); set readonly: true to use it unwritten";
@@ -410,7 +422,7 @@ const char *mc_disk_cue_sheet(const char *path, char *buffer, size_t capacity) {
     for (size_t i = 0; i < sizeof suffixes / sizeof *suffixes; ++i) {
         memcpy(buffer, path, n - 4);
         memcpy(buffer + n - 4, suffixes[i], 5);
-        FILE *f = fopen(buffer, "rb");
+        FILE *f = mc_file_open(buffer, "rb");
         if (f) { fclose(f); return buffer; }
     }
     return path;
