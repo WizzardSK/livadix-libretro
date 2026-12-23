@@ -39,6 +39,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <ctype.h>
 #include <string.h>
 
 static uint16_t be16(const uint8_t *p) { return (uint16_t)(p[0] << 8 | p[1]); }
@@ -334,13 +335,47 @@ static int application_code(volume *v, catalog *c, const uint8_t *file) {
     free(m);
     return ppc ? (code >= 4096 ? CODE_FAT : CODE_PPC) : code ? CODE_68K : CODE_NONE;
 }
+/* Whether a name holds a word, without case. */
+static int name_has(const uint8_t *name, size_t n, const char *word) {
+    const size_t w = strlen(word);
+    for (size_t i = 0; i + w <= n; ++i) {
+        size_t k = 0;
+        while (k < w && tolower(name[i + k]) == tolower((unsigned char)word[k])) k++;
+        if (k == w) return 1;
+    }
+    return 0;
+}
+/* An installer, a self-extracting archive or a common utility: not the
+ * disc's program, and always 68k or both, whatever the program needs. */
+static int helper_application(const uint8_t *file, const uint8_t *name, size_t n) {
+    static const char creators[][5] = {"STi0", "VIS3", "VIS2", "VISE", "aust", "oneb", "bjbc", "SITx", "SIT!", "ttxt",
+                                       "CARO", "TVOD", "ogle", "MOSS", "MSIE", "dosa"};
+    for (size_t i = 0; i < sizeof creators / sizeof *creators; ++i)
+        if (!memcmp(file + 8, creators[i], 4)) return 1;
+    return name_has(name, n, "install") || name_has(name, n, ".sea") || name_has(name, n, ".smi") ||
+           name_has(name, n, "read me") || name_has(name, n, "readme");
+}
+/* Software that exists for PowerPC only: QuickDraw 3D, the Game Sprockets,
+ * OpenGL, CarbonLib. */
+static int powerpc_name(const uint8_t *name, size_t n) {
+    return name_has(name, n, "quickdraw 3d") || name_has(name, n, "quickdraw\xaa 3d") || name_has(name, n, "gamesprocket") ||
+           name_has(name, n, "game sprocket") || name_has(name, n, "opengl") || name_has(name, n, "carbonlib");
+}
 static void count_programs(volume *v, mc_volume_code *out) {
     catalog c;
+    out->created = be32(v->mdb + 2);
     if (open_catalog(v, &c)) {
-        for (size_t i = 0; i < c.files.count && out->m68k + out->ppc + out->fat < 1000; ++i) {
+        for (size_t i = 0; i < c.files.count && out->m68k + out->ppc + out->fat + out->helpers < 1000; ++i) {
             const uint8_t *r = c.files.at[i];
             const size_t key = r[0], start = (key + 2) & ~(size_t)1;
-            if (key < 6 || c.files.size[i] < start + 102 || r[start] != 2 || memcmp(r + start + 4, "APPL", 4)) continue;
+            if (key < 6 || r[6] > key - 6) continue;
+            const uint8_t *name = r + 7;
+            const size_t n = r[6];
+            if (c.files.size[i] >= start + 1 && (r[start] == 1 || r[start] == 2) && powerpc_name(name, n)) out->ppc_hints++;
+            if (c.files.size[i] < start + 102 || r[start] != 2) continue;
+            if (!memcmp(r + start + 4, "shlb", 4)) { out->ppc_hints++; continue; }
+            if (memcmp(r + start + 4, "APPL", 4)) continue;
+            if (helper_application(r + start, name, n)) { out->helpers++; continue; }
             switch (application_code(v, &c, r + start)) {
             case CODE_68K: out->m68k++; break;
             case CODE_PPC: out->ppc++; break;

@@ -90,7 +90,7 @@ static struct retro_core_option_v2_definition definitions[] = {
      "macintosh.img (Quadra 605 and 6100), macintosh-g3.img (G3), and for another model <model>.img (its key, such as mac-plus.img), "
      "else macintosh.img. A model without a hard disk starts from a start-up floppy or CD. The other models run with their own memory "
      "and clock. Macintosh (Automatic) picks one of the three for the disc: the G3 for a Mac OS Extended disc (when its ROM and "
-     "disk are there), the 6100 for a disc whose programs are PowerPC-only, else the Quadra 605. A Macintosh has no save states.",
+     "disk are there), the 6100 for a disc whose programs are PowerPC-only (or, with only installers on it, from 1997 on), else the Quadra 605. A Macintosh has no save states.",
      NULL, "system", {{"pippin", "Bandai Pippin"}, {"macintosh_auto", "Macintosh (Automatic)"}, {"macintosh_quadra", "Macintosh Quadra 605"}, {"macintosh", "Power Macintosh 6100"}, {"macintosh_g3", "Power Macintosh G3"}, {NULL, NULL}}, "pippin"},
     {"livadix_rom", "Console ROM (Restart)", "Console ROM (Restart)",
      "The retail ROM starts only the discs Apple signed, as the console did. The development ROM starts any Pippin disc. "
@@ -558,11 +558,15 @@ static FILE *open_hard_disk(const char *name, char *path, size_t capacity) {
 }
 
 /* Macintosh (Automatic): the machine for the disc. A Mac OS Extended
- * volume needs Mac OS 8.1 (the G3's disk); a disc whose applications are
- * mostly PowerPC-only needs a Power Macintosh (the 6100, which runs 68k
- * programs too); anything else goes to the Quadra 605, the fastest for 68k
- * programs. A machine whose ROM (or the G3's disk) is missing gives way to
- * the 6100. */
+ * volume needs Mac OS 8.1 (the G3's disk). Then the disc's own programs
+ * (installers and utilities apart, mc_volume_programs): mostly
+ * PowerPC-only ones need a Power Macintosh (the 6100, which runs 68k
+ * programs too), 68k or fat ones go to the Quadra 605, the fastest for 68k
+ * programs. A disc with only installers goes by what it holds for PowerPC
+ * only (QuickDraw 3D, the Game Sprockets...), else by its date: from 1997
+ * on the 6100. A machine whose ROM (or the G3's disk) is missing gives way
+ * to the 6100. */
+#define MAC_1997 2934921600u    /* 1 January 1997, in seconds since 1904 */
 static bool have_file(const char *name) {
     char path[PATH_MAX_];
     snprintf(path, sizeof path, "%s%s", folder, name);
@@ -575,7 +579,7 @@ static bool have_rom(uint32_t sum, uint32_t size) {
     return known && mc_rom_index_rom(&roms, known);
 }
 static void choose_machine(const char *content) {
-    char sheet[PATH_MAX_], error[256] = "", text[256];
+    char sheet[PATH_MAX_], error[256] = "", text[384];
     mc_volume_info info;
     mc_volume_code code;
     const char *path = mc_disk_cue_sheet(content, sheet, sizeof sheet);
@@ -583,15 +587,17 @@ static void choose_machine(const char *content) {
     if (mc_volume_programs(path, &info, &code, error, sizeof error)) {
         if (info.kind == MC_IMAGE_HFS_PLUS) pick = "macintosh_g3";
         else if (code.ppc > code.m68k) pick = "macintosh";
+        else if (!code.m68k && !code.fat && (code.ppc_hints || code.created >= MAC_1997)) pick = "macintosh";
     } else
         memset(&code, 0, sizeof code);
     if (!strcmp(pick, "macintosh_g3") && (!have_rom(ROM_G3_SUM, ROM_SIZE) || (!have_file("macintosh-g3.img") && !have_file("macintosh-g3.chd"))))
         pick = "macintosh";
     if (!strcmp(pick, "macintosh_quadra") && !have_rom(ROM_QUADRA_SUM, ROM_QUADRA_SIZE)) pick = "macintosh";
     auto_machine = pick;
-    snprintf(text, sizeof text, "%s (%s; applications: %u 68k, %u PowerPC, %u both)",
+    snprintf(text, sizeof text, "%s (%s; applications: %u 68k, %u PowerPC, %u both, %u installers or utilities; %u PowerPC-only files)",
              !strcmp(pick, "macintosh_g3") ? "Power Macintosh G3" : !strcmp(pick, "macintosh") ? "Power Macintosh 6100" : "Quadra 605",
-             info.kind == MC_IMAGE_HFS_PLUS ? "Mac OS Extended" : mc_image_kind_name(info.kind), code.m68k, code.ppc, code.fat);
+             info.kind == MC_IMAGE_HFS_PLUS ? "Mac OS Extended" : mc_image_kind_name(info.kind), code.m68k, code.ppc, code.fat,
+             code.helpers, code.ppc_hints);
     log_cb(RETRO_LOG_INFO, "[Livadix] Macintosh (Automatic): %s\n", text);
 }
 
