@@ -57,6 +57,14 @@ typedef struct mc_volume_info {
  * opened as an image; an image without a volume Livadix recognises is not an
  * error (kind MC_IMAGE_UNKNOWN). */
 int mc_volume_inspect(const char *path, mc_volume_info *info, char *error, size_t capacity);
+/* The applications (type 'APPL') on an HFS volume, by their code: 68k
+ * only, PowerPC only (a 'cfrg' 0 resource and at most a small 68k stub),
+ * or both. At most 1000 are counted. */
+typedef struct mc_volume_code {
+    unsigned m68k, ppc, fat;
+} mc_volume_code;
+/* mc_volume_inspect, and the applications counted. */
+int mc_volume_programs(const char *path, mc_volume_info *info, mc_volume_code *code, char *error, size_t capacity);
 /* "7.1.1" for 0x0711, "8.0" for 0x0800. */
 const char *mc_version_text(uint16_t bcd, char *buffer, size_t capacity);
 const char *mc_image_kind_name(int kind);

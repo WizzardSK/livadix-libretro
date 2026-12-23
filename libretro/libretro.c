@@ -5,6 +5,7 @@
  * this file runs it one sixtieth of a second of guest time per retro_run and
  * passes the picture, the sound, the input and the discs through. */
 #include "chd_image.h"
+#include "hfs.h"
 #include "libretro.h"
 
 #include "machine.h"
@@ -53,7 +54,7 @@ static unsigned picture_w = 640, picture_h = 480;
 static uint64_t deadline;
 static bool powered_off;         /* the machine switched itself off or failed */
 
-static struct { bool startup_sound, jit, macintosh, g3, quadra, mac_accelerator; unsigned ram_mb, trackball, mac_ram_mb, mac_mhz; int rom;
+static struct { bool startup_sound, jit, macintosh, g3, quadra, automatic, mac_accelerator; unsigned ram_mb, trackball, mac_ram_mb, mac_mhz; int rom;
                 const mc_model *model; /* any other model of the Machine option (NULL: the Pippin or one of the three above) */
 } option;
 enum { ROM_AUTO, ROM_RETAIL, ROM_DEVELOPMENT };
@@ -88,8 +89,9 @@ static struct retro_core_option_v2_definition definitions[] = {
      "Livadix emulates, from the Macintosh 128K on. A Macintosh needs its ROM in system/livadix, and a hard disk image with a System: "
      "macintosh.img (Quadra 605 and 6100), macintosh-g3.img (G3), and for another model <model>.img (its key, such as mac-plus.img), "
      "else macintosh.img. A model without a hard disk starts from a start-up floppy or CD. The other models run with their own memory "
-     "and clock. A Macintosh has no save states.",
-     NULL, "system", {{"pippin", "Bandai Pippin"}, {"macintosh_quadra", "Macintosh Quadra 605"}, {"macintosh", "Power Macintosh 6100"}, {"macintosh_g3", "Power Macintosh G3"}, {NULL, NULL}}, "pippin"},
+     "and clock. Macintosh (Automatic) picks one of the three for the disc: the G3 for a Mac OS Extended disc (when its ROM and "
+     "disk are there), the 6100 for a disc whose programs are PowerPC-only, else the Quadra 605. A Macintosh has no save states.",
+     NULL, "system", {{"pippin", "Bandai Pippin"}, {"macintosh_auto", "Macintosh (Automatic)"}, {"macintosh_quadra", "Macintosh Quadra 605"}, {"macintosh", "Power Macintosh 6100"}, {"macintosh_g3", "Power Macintosh G3"}, {NULL, NULL}}, "pippin"},
     {"livadix_rom", "Console ROM (Restart)", "Console ROM (Restart)",
      "The retail ROM starts only the discs Apple signed, as the console did. The development ROM starts any Pippin disc. "
      "Automatic takes the retail ROM, and the development ROM when the retail one is missing.",
@@ -187,6 +189,8 @@ static const char *get_option(const char *key, const char *fallback) {
     return environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &v) && v.value ? v.value : fallback;
 }
 
+static const char *auto_machine = "macintosh_quadra";  /* what Macintosh (Automatic) picked */
+
 static void read_options(void) {
     const char *rom = get_option("livadix_rom", "auto");
     option.rom = !strcmp(rom, "retail") ? ROM_RETAIL : !strcmp(rom, "development") ? ROM_DEVELOPMENT : ROM_AUTO;
@@ -195,6 +199,8 @@ static void read_options(void) {
     option.jit = strcmp(get_option("livadix_jit", "enabled"), "disabled") != 0;
     option.trackball = (unsigned)atoi(get_option("livadix_trackball_speed", "100"));
     const char *model = get_option("livadix_machine", "pippin");
+    option.automatic = !strcmp(model, "macintosh_auto");
+    if (option.automatic) model = auto_machine;
     option.g3 = !strcmp(model, "macintosh_g3");
     option.quadra = !strcmp(model, "macintosh_quadra");
     option.model = NULL;
@@ -280,12 +286,15 @@ static uint8_t *find_rom(const char *folder, uint32_t sum, uint32_t size) {
 
 static char folder[PATH_MAX_];     /* system/livadix/ */
 
+static void choose_machine(const char *content);
+
 static bool load_rom(void) {
     const char *system = NULL;
     environ_cb(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &system);
     snprintf(folder, sizeof folder, "%s" SEP "livadix" SEP, system && *system ? system : ".");
     const char *folders[1] = {folder};
     if (!mc_rom_index_scan(&roms, folders, 1)) return false;
+    if (option.automatic) { choose_machine(discs[disc_index]); read_options(); }
     const mc_known_rom *known = option.model ? mc_model_rom(option.model) : NULL;
     if (option.model) rom_image = known ? find_rom(folder, known->checksum, known->size) : NULL;
     else if (option.macintosh)
@@ -546,6 +555,44 @@ static FILE *open_hard_disk(const char *name, char *path, size_t capacity) {
         }
     }
     return f;
+}
+
+/* Macintosh (Automatic): the machine for the disc. A Mac OS Extended
+ * volume needs Mac OS 8.1 (the G3's disk); a disc whose applications are
+ * mostly PowerPC-only needs a Power Macintosh (the 6100, which runs 68k
+ * programs too); anything else goes to the Quadra 605, the fastest for 68k
+ * programs. A machine whose ROM (or the G3's disk) is missing gives way to
+ * the 6100. */
+static bool have_file(const char *name) {
+    char path[PATH_MAX_];
+    snprintf(path, sizeof path, "%s%s", folder, name);
+    FILE *f = fopen(path, "rb");
+    if (f) fclose(f);
+    return f != NULL;
+}
+static bool have_rom(uint32_t sum, uint32_t size) {
+    const mc_known_rom *known = mc_romdb_find(sum, size);
+    return known && mc_rom_index_rom(&roms, known);
+}
+static void choose_machine(const char *content) {
+    char sheet[PATH_MAX_], error[256] = "", text[256];
+    mc_volume_info info;
+    mc_volume_code code;
+    const char *path = mc_disk_cue_sheet(content, sheet, sizeof sheet);
+    const char *pick = "macintosh_quadra";
+    if (mc_volume_programs(path, &info, &code, error, sizeof error)) {
+        if (info.kind == MC_IMAGE_HFS_PLUS) pick = "macintosh_g3";
+        else if (code.ppc > code.m68k) pick = "macintosh";
+    } else
+        memset(&code, 0, sizeof code);
+    if (!strcmp(pick, "macintosh_g3") && (!have_rom(ROM_G3_SUM, ROM_SIZE) || (!have_file("macintosh-g3.img") && !have_file("macintosh-g3.chd"))))
+        pick = "macintosh";
+    if (!strcmp(pick, "macintosh_quadra") && !have_rom(ROM_QUADRA_SUM, ROM_QUADRA_SIZE)) pick = "macintosh";
+    auto_machine = pick;
+    snprintf(text, sizeof text, "%s (%s; applications: %u 68k, %u PowerPC, %u both)",
+             !strcmp(pick, "macintosh_g3") ? "Power Macintosh G3" : !strcmp(pick, "macintosh") ? "Power Macintosh 6100" : "Quadra 605",
+             info.kind == MC_IMAGE_HFS_PLUS ? "Mac OS Extended" : mc_image_kind_name(info.kind), code.m68k, code.ppc, code.fat);
+    log_cb(RETRO_LOG_INFO, "[Livadix] Macintosh (Automatic): %s\n", text);
 }
 
 static bool start(void) {

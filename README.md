@@ -33,7 +33,7 @@ The Pippin needs one of its two ROMs; Kinka 1.2 and 1.3 are not supported. A har
 A CD image: `.cue`, `.chd`, `.bin`, `.iso`, `.toast` or `.cdr`; a floppy image (400K, 800K, 720K or 1.44 MB, raw or DiskCopy 4.2): `.dsk`, `.image`, `.img`, `.dc42`, `.diskcopy` or `.ima`; or an `.m3u` list for titles on more than one disc or floppy. RetroArch's Disc Control menu changes the disc or floppy.
 
 - **Pippin:** the disc starts by itself.
-- **Macintosh:** set the core option **Machine** and restart. The Mac starts from its hard disk and the CD or floppy appears on the desktop; open the game from there. Without a hard disk image only CDs and floppies that hold a System start; a start-up floppy also starts with a hard disk present. The Pippin has no floppy drive, and a PowerBook whose media bay holds the CD-ROM drive takes the floppy drive there for floppy content.
+- **Macintosh:** set the core option **Machine** and restart. The Mac starts from its hard disk and the CD or floppy appears on the desktop; open the game from there. **Macintosh (Automatic)** picks the machine for each disc: the G3 for a Mac OS Extended disc (when its ROM and `macintosh-g3.img` are there), the Power Macintosh 6100 when most of the disc's applications are PowerPC-only (a `cfrg` resource and only a small 68k stub), else the Quadra 605; a machine whose ROM is missing gives way to the 6100. The log names the pick and the applications it counted. Without a hard disk image only CDs and floppies that hold a System start; a start-up floppy also starts with a hard disk present. The Pippin has no floppy drive, and a PowerBook whose media bay holds the CD-ROM drive takes the floppy drive there for floppy content.
 
 Close or restart Macintosh content from the desktop: the core then has the System shut down first, which takes a few seconds. An open program can stop that with a question, such as the Mac OS Setup Assistant that opens the first time a new Mac OS 9 starts; quit it first.
 
@@ -60,7 +60,7 @@ RetroArch's Game Focus (Scroll Lock by default) keeps its hotkeys from taking th
 
 ## Core options
 
-- **System:** Machine (the Pippin and over 100 Macintosh models), Console ROM (automatic, retail, development), Memory of the Pippin (5 to 21 MB; some titles need 9), Start-up Sound, CPU Translator.
+- **System:** Machine (the Pippin, Macintosh (Automatic) and over 100 Macintosh models), Console ROM (automatic, retail, development), Memory of the Pippin (5 to 21 MB; some titles need 9), Start-up Sound, CPU Translator.
 - **Macintosh:** Quadra Memory (4 to 36 MB) and Processor Speed (25 to 66 MHz), 6100 Memory (8 to 72 MB) and Processor Speed (60 to 200 MHz), G3 Memory (32 to 256 MB) and Processor Speed (80 to 266 MHz), Other Models' Memory (the model's own, up to 256 MB, or the largest it takes), Fast 68k Code.
 - **Input:** Trackball Speed, also the speed of the Macintosh's mouse on the left stick.
 

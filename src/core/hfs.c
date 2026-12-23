@@ -68,8 +68,10 @@ static void utf8(const uint8_t *s, size_t n, char *out, size_t capacity) {
     if (capacity) out[used] = 0;
 }
 
+struct mc_volume_code;
 typedef struct volume {
     mc_disk *disk;
+    struct mc_volume_code *code;   /* mc_volume_programs: count the applications */
     uint64_t base, end;            /* the volume's bytes in the image */
     uint32_t block_size, first_block;
     uint8_t mdb[512];
@@ -243,10 +245,8 @@ static int pascal_equal(const uint8_t *a, size_t an, const uint8_t *b, size_t bn
     return 1;
 }
 
-/* The volume's System Folder. */
-static void system_folder(volume *v, mc_volume_info *info) {
-    const uint32_t blessed = be32(v->mdb + 92);
-    if (!blessed) return;
+/* The catalog file's leaf records and the extents overflow file's. */
+static int open_catalog(volume *v, catalog *out) {
     catalog c;
     memset(&c, 0, sizeof c);
     extent e[EXTENTS];
@@ -261,7 +261,102 @@ static void system_folder(volume *v, mc_volume_info *info) {
         if (c.extents.size[i] >= 20 && r[1] == 0 && be32(r + 2) == 4) n += extent_record(r + 8, e + n);
     }
     c.tree = read_extents(v, e, n, c.tree_size);
-    if (!c.tree || !leaf_records(c.tree, c.tree_size, &c.files)) goto done;
+    *out = c;
+    return c.tree && leaf_records(c.tree, c.tree_size, &out->files);
+}
+static void close_catalog(catalog *c) {
+    free_records(&c->files);
+    free_records(&c->extents);
+    free(c->tree);
+    free(c->overflow);
+}
+
+/* Bytes of a file record's fork from offset, through its extents and the
+ * overflow file's. */
+static int read_fork_part(volume *v, catalog *c, const uint8_t *file, int resource, uint32_t offset, uint32_t count, uint8_t *out) {
+    extent e[EXTENTS];
+    size_t n = extent_record(file + (resource ? 86 : 74), e);
+    const uint32_t number = be32(file + 20), size = be32(file + (resource ? 36 : 26));
+    if (offset > size || count > size - offset) return 0;
+    for (size_t i = 0; i < c->extents.count && n + 3 <= EXTENTS; ++i) {
+        const uint8_t *r = c->extents.at[i];
+        if (c->extents.size[i] < 20 || r[0] < 7) continue;
+        if (r[1] == (resource ? 0xFF : 0x00) && be32(r + 2) == number) n += extent_record(r + 8, e + n);
+    }
+    uint64_t start = 0;     /* the fork offset where extent i starts */
+    for (size_t i = 0; i < n && count; ++i) {
+        const uint64_t length = (uint64_t)e[i].count * v->block_size;
+        if (offset < start + length) {
+            const uint64_t at = v->base + (uint64_t)v->first_block * 512 + (uint64_t)e[i].start * v->block_size + (offset - start);
+            const uint32_t part = (uint32_t)(start + length - offset < count ? start + length - offset : count);
+            if (!read_at(v, at, part, out)) return 0;
+            out += part; offset += part; count -= part;
+        }
+        start += length;
+    }
+    return !count;
+}
+
+/* An application's code (Inside Macintosh: PowerPC System Software, "Code
+ * Fragments"): a 'cfrg' 0 resource names its PowerPC code, 68k code is in
+ * 'CODE' resources (CODE 0 the jump table). A PowerPC-only application
+ * keeps a small 68k stub that says it needs a Power Macintosh, so its
+ * CODE resources other than 0 hold under 4 KB. */
+enum { CODE_NONE, CODE_68K, CODE_PPC, CODE_FAT };
+static int application_code(volume *v, catalog *c, const uint8_t *file) {
+    uint8_t head[16];
+    const uint32_t fork_size = be32(file + 36);
+    if (fork_size < 16 || !read_fork_part(v, c, file, 1, 0, 16, head)) return CODE_NONE;
+    const uint32_t data = be32(head), map = be32(head + 4), map_size = be32(head + 12);
+    if (map >= fork_size || map_size > fork_size - map || map_size < 30 || map_size > 4u * 1024 * 1024) return CODE_NONE;
+    uint8_t *m = malloc(map_size);
+    if (!m || !read_fork_part(v, c, file, 1, map, map_size, m)) { free(m); return CODE_NONE; }
+    const uint32_t types = be16(m + 24);
+    int ppc = 0;
+    uint64_t code = 0;
+    if (types + 2 <= map_size) {
+        const uint8_t *t = m + types;
+        const uint32_t count = (uint32_t)(be16(t) + 1) & 0xFFFF;
+        for (uint32_t i = 0; i < count && types + 2 + 8 * (i + 1) <= map_size; ++i) {
+            const uint8_t *entry = t + 2 + 8 * i;
+            const int is_cfrg = !memcmp(entry, "cfrg", 4), is_code = !memcmp(entry, "CODE", 4);
+            if (!is_cfrg && !is_code) continue;
+            const uint32_t refs = (uint32_t)be16(entry + 4) + 1, list = be16(entry + 6);
+            for (uint32_t k = 0; k < refs && types + list + 12 * (k + 1) <= map_size; ++k) {
+                const uint8_t *ref = t + list + 12 * k;
+                if (is_cfrg) { if (!be16(ref)) ppc = 1; continue; }
+                if (!be16(ref)) continue;
+                uint8_t length[4];
+                if (read_fork_part(v, c, file, 1, data + (be32(ref + 4) & 0xFFFFFF), 4, length)) code += be32(length);
+            }
+        }
+    }
+    free(m);
+    return ppc ? (code >= 4096 ? CODE_FAT : CODE_PPC) : code ? CODE_68K : CODE_NONE;
+}
+static void count_programs(volume *v, mc_volume_code *out) {
+    catalog c;
+    if (open_catalog(v, &c)) {
+        for (size_t i = 0; i < c.files.count && out->m68k + out->ppc + out->fat < 1000; ++i) {
+            const uint8_t *r = c.files.at[i];
+            const size_t key = r[0], start = (key + 2) & ~(size_t)1;
+            if (key < 6 || c.files.size[i] < start + 102 || r[start] != 2 || memcmp(r + start + 4, "APPL", 4)) continue;
+            switch (application_code(v, &c, r + start)) {
+            case CODE_68K: out->m68k++; break;
+            case CODE_PPC: out->ppc++; break;
+            case CODE_FAT: out->fat++; break;
+            }
+        }
+    }
+    close_catalog(&c);
+}
+
+/* The volume's System Folder. */
+static void system_folder(volume *v, mc_volume_info *info) {
+    const uint32_t blessed = be32(v->mdb + 92);
+    if (!blessed) return;
+    catalog c;
+    if (!open_catalog(v, &c)) goto done;
     /* The System and Finder names from the boot blocks. */
     uint8_t boot[1024];
     uint8_t system_name[16] = {6, 'S', 'y', 's', 't', 'e', 'm'}, finder_name[16] = {6, 'F', 'i', 'n', 'd', 'e', 'r'};
@@ -323,10 +418,7 @@ static void system_folder(volume *v, mc_volume_info *info) {
         free(fork);
     }
 done:
-    free_records(&c.files);
-    free_records(&c.extents);
-    free(c.tree);
-    free(c.overflow);
+    close_catalog(&c);
 }
 
 /* An MFS volume's System file (Inside Macintosh II, "The File Manager": the
@@ -521,6 +613,7 @@ static int volume_at(volume *v, uint64_t base, uint64_t end, mc_volume_info *inf
         return 1;
     }
     system_folder(v, info);
+    if (v->code) count_programs(v, v->code);
     return 1;
 }
 
@@ -629,10 +722,12 @@ int mc_hfs_left_mounted(mc_disk *disk, uint64_t *offset, uint8_t mdb[512]) {
     return 1;
 }
 
-int mc_volume_inspect(const char *path, mc_volume_info *info, char *error, size_t capacity) {
+static int inspect(const char *path, mc_volume_info *info, mc_volume_code *code, char *error, size_t capacity) {
     memset(info, 0, sizeof *info);
     volume v;
     memset(&v, 0, sizeof v);
+    v.code = code;
+    if (code) memset(code, 0, sizeof *code);
     v.disk = mc_disk_open(path, 0, 512, error, capacity);
     if (!v.disk) return 0;
     info->bytes = mc_disk_sectors(v.disk) * 512u;
@@ -677,6 +772,13 @@ int mc_volume_inspect(const char *path, mc_volume_info *info, char *error, size_
     }
     mc_disk_close(v.disk);
     return 1;
+}
+
+int mc_volume_inspect(const char *path, mc_volume_info *info, char *error, size_t capacity) {
+    return inspect(path, info, NULL, error, capacity);
+}
+int mc_volume_programs(const char *path, mc_volume_info *info, mc_volume_code *code, char *error, size_t capacity) {
+    return inspect(path, info, code, error, capacity);
 }
 
 const char *mc_version_text(uint16_t bcd, char *buffer, size_t capacity) {
