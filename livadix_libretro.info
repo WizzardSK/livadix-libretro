@@ -1,7 +1,7 @@
 # Software Information
 display_name = "Bandai - Pippin (Livadix)"
 authors = "md0-code|WizzardSK"
-supported_extensions = "cue|chd|bin|iso|toast|cdr|m3u"
+supported_extensions = "cue|chd|bin|iso|toast|cdr|m3u|dsk|image|img|dc42|diskcopy|ima"
 corename = "Livadix"
 license = "GPLv3"
 permissions = ""

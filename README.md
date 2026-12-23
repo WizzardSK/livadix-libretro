@@ -1,6 +1,6 @@
 # Livadix libretro core
 
-[Livadix](https://github.com/md0-code/Livadix), an emulator of 68k and Old World PowerPC Macintoshes and the Bandai Pippin, as a libretro core for RetroArch and other libretro frontends. The core, `livadix_libretro`, runs four of its machines: the **Bandai Pippin** (Apple and Bandai's CD-ROM console), and for Macintosh CDs the **Quadra 605**, the **Power Macintosh 6100** and the **Power Macintosh G3**.
+[Livadix](https://github.com/md0-code/Livadix), an emulator of 68k and Old World PowerPC Macintoshes and the Bandai Pippin, as a libretro core for RetroArch and other libretro frontends. The core, `livadix_libretro`, runs the **Bandai Pippin** (Apple and Bandai's CD-ROM console) and every Macintosh model Livadix emulates, from the Macintosh 128K to the Power Macintosh G3 and the PowerBook G3, for Macintosh CDs and floppies. The **Quadra 605**, the **Power Macintosh 6100** and the **Power Macintosh G3** have memory and clock options of their own.
 
 This is a fork of [md0-code/Livadix](https://github.com/md0-code/Livadix). The libretro layer is in `libretro/`; the emulator in `src/` is Livadix's, with save states for the Pippin, CHD images, fixes for CDs and a macOS translator added. Livadix's own README, about the standalone program, is [README-Livadix.md](README-Livadix.md).
 
@@ -23,15 +23,17 @@ They go in `system/livadix`. The names of the ROMs do not matter, the core knows
 | Quadra 605, Power Macintosh 6100 | `macintosh.img` | A raw hard disk image with a System, 7.1.2 to 9.1 (to 8.1 for the Quadra); both machines use the same one |
 | Power Macintosh G3 | `78f57389.rom` | Its 4 MB ROM, checksum `78F57389` |
 | Power Macintosh G3 | `macintosh-g3.img` | A raw hard disk image with a System, Mac OS 8 to 9.2 |
+| Any other model | its ROM | Livadix's `livadix --list-roms` and [the configuration guide](docs/NOTES.md#models) give each model's ROM and checksum; the core names the one it misses. Models with an Egret, Cuda or Power Manager also need that controller's firmware, as for standalone Livadix |
+| Any other model | `<model>.img` | A raw hard disk image with a System for that model, named after its key in the Machine option, such as `mac-plus.img` or `power-macintosh-7600.img`; without it the model takes `macintosh.img`. The 128K and 512K have no hard disk |
 
 The Pippin needs one of its two ROMs; Kinka 1.2 and 1.3 are not supported. A hard disk may also be a CHD, `macintosh.chd` or `macintosh-g3.chd`, such as those of MAME's `mac_hdd` list: when there is no `.img`, the core unpacks it into one at the first start. The Macintosh writes to its hard disk image, so what you install stays there for every disc. Keep a copy.
 
 ## Content
 
-A CD image: `.cue`, `.chd`, `.bin`, `.iso`, `.toast` or `.cdr`, or an `.m3u` list for titles on more than one disc. RetroArch's Disc Control menu changes the disc.
+A CD image: `.cue`, `.chd`, `.bin`, `.iso`, `.toast` or `.cdr`; a floppy image (400K, 800K, 720K or 1.44 MB, raw or DiskCopy 4.2): `.dsk`, `.image`, `.img`, `.dc42`, `.diskcopy` or `.ima`; or an `.m3u` list for titles on more than one disc or floppy. RetroArch's Disc Control menu changes the disc or floppy.
 
 - **Pippin:** the disc starts by itself.
-- **Macintosh:** set the core option **Machine** and restart. The Mac starts from its hard disk and the CD appears on the desktop; open the game from there. Without a hard disk image only CDs that hold a System start.
+- **Macintosh:** set the core option **Machine** and restart. The Mac starts from its hard disk and the CD or floppy appears on the desktop; open the game from there. Without a hard disk image only CDs and floppies that hold a System start; a start-up floppy also starts with a hard disk present. The Pippin has no floppy drive, and a PowerBook whose media bay holds the CD-ROM drive takes the floppy drive there for floppy content.
 
 Close or restart Macintosh content from the desktop: the core then has the System shut down first, which takes a few seconds. An open program can stop that with a question, such as the Mac OS Setup Assistant that opens the first time a new Mac OS 9 starts; quit it first.
 
@@ -58,16 +60,16 @@ RetroArch's Game Focus (Scroll Lock by default) keeps its hotkeys from taking th
 
 ## Core options
 
-- **System:** Machine, Console ROM (automatic, retail, development), Memory of the Pippin (5 to 21 MB; some titles need 9), Start-up Sound, CPU Translator.
+- **System:** Machine (the Pippin and over 100 Macintosh models), Console ROM (automatic, retail, development), Memory of the Pippin (5 to 21 MB; some titles need 9), Start-up Sound, CPU Translator.
 - **Macintosh:** Quadra Memory (4 to 36 MB) and Processor Speed (25 to 66 MHz), 6100 Memory (8 to 72 MB) and Processor Speed (60 to 200 MHz), G3 Memory (32 to 256 MB) and Processor Speed (80 to 266 MHz), Fast 68k Code.
 - **Input:** Trackball Speed, also the speed of the Macintosh's mouse on the left stick.
 
-All but Trackball Speed apply at the next start. The G3 runs at 120 MHz unless you set more, as the original's 266 MHz take a fast computer.
+All but Trackball Speed apply at the next start. The other models run with their own memory and clock, as standalone Livadix sets them; the CPU Translator and Fast 68k Code apply to their PowerPC models. The G3 runs at 120 MHz unless you set more, as the original's 266 MHz take a fast computer.
 
 ## Saves
 
 - **Pippin:** saved games live in the console's flash memory, kept in the save folder as `<disc name>.nvram`. The file is written when the content is closed or restarted.
-- **Macintosh:** games save to the hard disk image. The Mac's own settings are in `livadix-macintosh.nvram`, `livadix-macintosh-quadra.nvram` and `livadix-macintosh-g3.nvram`.
+- **Macintosh:** games save to the hard disk image. The Mac's own settings are in `livadix-macintosh.nvram`, `livadix-macintosh-quadra.nvram` and `livadix-macintosh-g3.nvram`, for the other models in `livadix-<model>.nvram`.
 - **Save states**, and with them rewind and run-ahead, work on the Pippin only. A state is about 9 MB with 6 MB of memory and belongs to one version of the core, one console ROM and one memory size. It also restores the console's flash memory, so the saved games are those of the moment it was made.
 
 ## Status
@@ -77,7 +79,7 @@ All but Trackball Speed apply at the next start. The G3 runs at 120 MHz unless y
 - **Power Macintosh 6100:** the desktop of System 7.5.5 runs at full speed on the same Chromebook; the Rebel Assault demo starts from its CD (Linux x86_64).
 - **Power Macintosh G3** (Linux x86_64): Mac OS 9.2.1 starts and shows the CD. The picture is 800x600 in 16 bits. There is no 3D card, so games that need one do not run.
 - The Windows, macOS and Android builds have not been run in a frontend by us yet.
-- Livadix's other Macintosh models are not in the core.
+- The other Macintosh models are in the core since the all-models branch and have not been run in a frontend yet.
 
 ## Building
 
