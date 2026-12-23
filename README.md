@@ -61,10 +61,10 @@ RetroArch's Game Focus (Scroll Lock by default) keeps its hotkeys from taking th
 ## Core options
 
 - **System:** Machine (the Pippin and over 100 Macintosh models), Console ROM (automatic, retail, development), Memory of the Pippin (5 to 21 MB; some titles need 9), Start-up Sound, CPU Translator.
-- **Macintosh:** Quadra Memory (4 to 36 MB) and Processor Speed (25 to 66 MHz), 6100 Memory (8 to 72 MB) and Processor Speed (60 to 200 MHz), G3 Memory (32 to 256 MB) and Processor Speed (80 to 266 MHz), Fast 68k Code.
+- **Macintosh:** Quadra Memory (4 to 36 MB) and Processor Speed (25 to 66 MHz), 6100 Memory (8 to 72 MB) and Processor Speed (60 to 200 MHz), G3 Memory (32 to 256 MB) and Processor Speed (80 to 266 MHz), Other Models' Memory (the model's own, up to 256 MB, or the largest it takes), Fast 68k Code.
 - **Input:** Trackball Speed, also the speed of the Macintosh's mouse on the left stick.
 
-All but Trackball Speed apply at the next start. The other models run with their own memory and clock, as standalone Livadix sets them; the CPU Translator and Fast 68k Code apply to their PowerPC models. The G3 runs at 120 MHz unless you set more, as the original's 266 MHz take a fast computer.
+All but Trackball Speed apply at the next start. The other models run with their own clock and, unless Other Models' Memory says otherwise, their own memory, as standalone Livadix sets them (on some, such as the LC III, too little for System 7.5); the CPU Translator and Fast 68k Code apply to their PowerPC models. The G3 runs at 120 MHz unless you set more, as the original's 266 MHz take a fast computer.
 
 ## Saves
 
@@ -79,7 +79,7 @@ All but Trackball Speed apply at the next start. The other models run with their
 - **Power Macintosh 6100:** the desktop of System 7.5.5 runs at full speed on the same Chromebook; the Rebel Assault demo starts from its CD (Linux x86_64).
 - **Power Macintosh G3** (Linux x86_64): Mac OS 9.2.1 starts and shows the CD. The picture is 800x600 in 16 bits. There is no 3D card, so games that need one do not run.
 - The Windows, macOS and Android builds have not been run in a frontend by us yet.
-- The other Macintosh models are in the core since the all-models branch and have not been run in a frontend yet.
+- **Other models** (Linux x86_64, through a test harness, not yet in RetroArch): the Macintosh Plus starts System 3 from a 400K floppy; the Power Macintosh 7100 and the LC III start System 7.5 from `macintosh.img` (the LC III asks for more memory with its own).
 
 ## Building
 

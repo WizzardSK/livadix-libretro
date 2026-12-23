@@ -118,6 +118,12 @@ static struct retro_core_option_v2_definition definitions[] = {
      "The clock of the Power Macintosh G3's PowerPC 750. The original's 266 MHz need a fast host; when the sound stutters, take less.",
      NULL, "macintosh",
      {{"80", "80 MHz"}, {"120", "120 MHz"}, {"160", "160 MHz"}, {"200", "200 MHz"}, {"266", "266 MHz (Original)"}, {NULL, NULL}}, "120"},
+    {"livadix_model_memory", "Other Models' Memory (Restart)", "Other Models' Memory (Restart)",
+     "The memory of a model the three options above do not cover. The model's own takes what standalone Livadix gives it, which on "
+     "some is too little for System 7.5 and later; a larger size gets the largest the model takes up to it.",
+     NULL, "macintosh",
+     {{"default", "Model's Own"}, {"8", "8 MB"}, {"16", "16 MB"}, {"32", "32 MB"}, {"64", "64 MB"}, {"128", "128 MB"}, {"256", "256 MB"},
+      {"max", "Largest It Takes"}, {NULL, NULL}}, "default"},
     {"livadix_mac_68k", "Fast 68k Code (Restart)", "Fast 68k Code (Restart)",
      "Run programs and System parts written for 68k Macintoshes on Livadix's own 68k processor instead of the emulator in the ROM: faster.",
      NULL, "macintosh", {{"enabled", NULL}, {"disabled", NULL}, {NULL, NULL}}, "enabled"},
@@ -202,6 +208,19 @@ static void read_options(void) {
     option.mac_mhz = (unsigned)atoi(option.g3 ? get_option("livadix_g3_speed", "120") :
                                      option.quadra ? get_option("livadix_quadra_speed", "25") : get_option("livadix_mac_speed", "60"));
     option.mac_accelerator = strcmp(get_option("livadix_mac_68k", "enabled"), "disabled") != 0;
+    if (option.model) {     /* 0: the model's own; else the largest whole-MB size it takes up to the one asked */
+        const char *want = get_option("livadix_model_memory", "default");
+        uint32_t kb[64];
+        const size_t count = mc_machine_ram_sizes(option.model, kb, sizeof kb / sizeof *kb);
+        const uint32_t limit = !strcmp(want, "max") ? UINT32_MAX : (uint32_t)atoi(want) * 1024u;
+        uint32_t best = 0, least = 0;
+        for (size_t i = 0; limit && i < count; i++) {
+            if (kb[i] % 1024) continue;
+            if (!least || kb[i] < least) least = kb[i];
+            if (kb[i] <= limit && kb[i] > best) best = kb[i];
+        }
+        option.mac_ram_mb = (best ? best : least) / 1024;
+    }
 }
 
 /* --- the ROM -------------------------------------------------------------------- */
@@ -777,9 +796,11 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game) {
     if (!load_rom()) { retro_unload_game(); return false; }
     const bool development = rom_image[0] == 0x2B && rom_image[1] == 0xF6;
     const bool ppc = option.model && mc_model_ppc(option.model);
+    char ram[32] = "";
+    if (option.model && option.mac_ram_mb) snprintf(ram, sizeof ram, ", ram_mb: %u", option.mac_ram_mb);
     const int n = option.model ?
-        snprintf(yaml, sizeof yaml, "model: %s\nemulation: {startup_sound: %s%s%s%s%s}\nsound: {floppy: false}\n", option.model->key,
-                 option.startup_sound ? "true" : "false", ppc ? ", jit: " : "", ppc ? (option.jit ? "true" : "false") : "",
+        snprintf(yaml, sizeof yaml, "model: %s\nemulation: {startup_sound: %s%s%s%s%s%s}\nsound: {floppy: false}\n", option.model->key,
+                 option.startup_sound ? "true" : "false", ram, ppc ? ", jit: " : "", ppc ? (option.jit ? "true" : "false") : "",
                  ppc ? ", m68k_accelerator: " : "", ppc ? (option.mac_accelerator ? "true" : "false") : "") :
         option.g3 ?
         snprintf(yaml, sizeof yaml, "model: power-macintosh-g3\nemulation: {ram_mb: %u, jit: %s, startup_sound: %s, m68k_accelerator: %s, "
