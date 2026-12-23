@@ -95,7 +95,10 @@ jobs:
           done
 
   release:
-    if: inputs.release
+    # also when a build failed or found no runner (macOS hosts, 23.12.2026):
+    # the files of the builds that did not come are left as they were in the
+    # release; Linux, Windows and Android have to be there
+    if: ${{ !cancelled() && inputs.release }}
     needs: build
     runs-on: ubuntu-22.04
     permissions:
@@ -109,8 +112,11 @@ jobs:
           cp art/livadix_libretro-linux-x86_64/livadix_libretro.so out/livadix_libretro_linux-x86_64.so
           cp art/livadix_libretro-linux-aarch64/livadix_libretro.so out/livadix_libretro_linux-aarch64.so
           cp art/livadix_libretro-windows-x86_64/livadix_libretro.dll out/livadix_libretro_windows-x86_64.dll
-          cp art/livadix_libretro-macos-arm64/livadix_libretro.dylib out/livadix_libretro_macos-arm64.dylib
-          cp art/livadix_libretro-macos-x86_64/livadix_libretro.dylib out/livadix_libretro_macos-x86_64.dylib
+          for a in arm64 x86_64; do
+            f=art/livadix_libretro-macos-$a/livadix_libretro.dylib
+            if [ -f "$f" ]; then cp "$f" out/livadix_libretro_macos-$a.dylib
+            else echo "::warning::no macos-$a build: the release keeps its earlier one"; fi
+          done
           cp art/livadix_libretro-android-arm64-v8a/livadix_libretro_android.so out/livadix_libretro_android-arm64-v8a.so
           cp art/livadix_libretro-android-x86_64/livadix_libretro_android.so out/livadix_libretro_android-x86_64.so
           cp livadix_libretro.info out/
